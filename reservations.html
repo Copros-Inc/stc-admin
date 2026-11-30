@@ -281,11 +281,47 @@ document.getElementById('btn-crop-v-save').onclick = async () => {
         window.renderTable = function() {
             const listEl = document.getElementById('res-list');
             const sorted = [...reservations].sort((a, b) => {
-                let valA = a[currentSort.key]; let valB = b[currentSort.key];
-                if (currentSort.key === 'createdAt') { valA = valA?.toDate() || 0; valB = valB?.toDate() || 0; }
-                if (valA < valB) return currentSort.order === 'asc' ? -1 : 1;
-                if (valA > valB) return currentSort.order === 'asc' ? 1 : -1;
-                return 0;
+                // --- [修正版] 講習名でグループ化 ＋ 日付順の２段階ソート ---
+
+                // 1. 受付日時の場合
+                if (currentSort.key === 'createdAt') {
+                    const valA = a.createdAt?.toDate() || 0;
+                    const valB = b.createdAt?.toDate() || 0;
+                    return currentSort.order === 'asc' ? valA - valB : valB - valA;
+                }
+
+                // 2. 講習名 / 日程 でソートする場合
+                if (currentSort.key === 'courseName') {
+                    const nameA = a.courseName || "";
+                    const nameB = b.courseName || "";
+                    
+                    // まず講習名が違う場合は、講習名で並び替えてグループ化
+                    if (nameA !== nameB) {
+                        return currentSort.order === 'asc' 
+                            ? nameA.localeCompare(nameB, 'ja') 
+                            : nameB.localeCompare(nameA, 'ja');
+                    }
+
+                    // 同じ講習名の中では、日程を基準にする
+                    const parseDate = (dStr) => {
+                        if (!dStr) return 0;
+                        const match = dStr.match(/(\d{1,2})\/(\d{1,2})/);
+                        if (!match) return 0;
+                        const m = parseInt(match[1]);
+                        const d = parseInt(match[2]);
+                        const weight = m < 7 ? m + 12 : m; // 1-6月は未来扱い
+                        return weight * 100 + d;
+                    };
+                    // 同じ講習グループ内では、常に「新しい日程（数値大）」を上に
+                    return parseDate(b.courseDate) - parseDate(a.courseDate);
+                }
+
+                // その他の項目
+                const valA = a[currentSort.key] || "";
+                const valB = b[currentSort.key] || "";
+                return currentSort.order === 'asc' 
+                    ? String(valA).localeCompare(String(valB), 'ja')
+                    : String(valB).localeCompare(String(valA), 'ja');
             });
 
             listEl.innerHTML = sorted.map(r => {
