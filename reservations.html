@@ -112,6 +112,19 @@
             <div class="stat-card" style="border-top: 4px solid #94a3b8;"><div class="stat-val" id="stat-total">0</div><div class="stat-lab">累計申込</div></div>
         </div>
 
+        <!-- [追加] 講習フィルターツール -->
+        <div class="flex justify-end mb-6">
+            <div class="flex items-center gap-3 bg-white/5 p-2 rounded-2xl border border-white/10">
+                <span class="text-[10px] font-black text-slate-500 uppercase ml-4 italic">Filter</span>
+                <select id="course-filter-main" onchange="window.renderTable()" class="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 font-black text-sky-400 text-xs outline-none focus:border-sky-500 transition-all">
+                    <option value="all">すべての講習を表示</option>
+                    <option value="玉掛け">玉掛け技能講習</option>
+                    <option value="クレーン">小型移動式クレーン</option>
+                    <option value="フォーク">フォークリフト運転</option>
+                </select>
+            </div>
+        </div>
+        
         <!-- テーブルエリア -->
         <div class="admin-card !p-0 overflow-hidden">
             <table class="admin-table">
@@ -280,40 +293,38 @@ document.getElementById('btn-crop-v-save').onclick = async () => {
 
         window.renderTable = function() {
             const listEl = document.getElementById('res-list');
-            const sorted = [...reservations].sort((a, b) => {
-                // --- [修正版] 講習名でグループ化 ＋ 日付順の２段階ソート ---
+            const courseFilter = document.getElementById('course-filter-main').value;
 
-                // 1. 受付日時の場合
+            // 1. まず選んだ講習で「絞り込み（フィルター）」
+            const filtered = reservations.filter(r => {
+                const name = r.courseName || "";
+                return courseFilter === 'all' || name.includes(courseFilter);
+            });
+
+            // 2. その後に「並び替え（ソート）」
+            const sorted = filtered.sort((a, b) => {
+                // 受付日時のソート
                 if (currentSort.key === 'createdAt') {
                     const valA = a.createdAt?.toDate() || 0;
                     const valB = b.createdAt?.toDate() || 0;
                     return currentSort.order === 'asc' ? valA - valB : valB - valA;
                 }
 
-                // 2. 講習名 / 日程 でソートする場合
+                // 講習名/日程 がクリックされたら「純粋に日付順」でソート
                 if (currentSort.key === 'courseName') {
-                    const nameA = a.courseName || "";
-                    const nameB = b.courseName || "";
-                    
-                    // まず講習名が違う場合は、講習名で並び替えてグループ化
-                    if (nameA !== nameB) {
-                        return currentSort.order === 'asc' 
-                            ? nameA.localeCompare(nameB, 'ja') 
-                            : nameB.localeCompare(nameA, 'ja');
-                    }
-
-                    // 同じ講習名の中では、日程を基準にする
                     const parseDate = (dStr) => {
                         if (!dStr) return 0;
                         const match = dStr.match(/(\d{1,2})\/(\d{1,2})/);
                         if (!match) return 0;
                         const m = parseInt(match[1]);
                         const d = parseInt(match[2]);
-                        const weight = m < 7 ? m + 12 : m; // 1-6月は未来扱い
+                        const weight = m < 7 ? m + 12 : m;
                         return weight * 100 + d;
                     };
-                    // 同じ講習グループ内では、常に「新しい日程（数値大）」を上に
-                    return parseDate(b.courseDate) - parseDate(a.courseDate);
+                    const dateA = parseDate(a.courseDate);
+                    const dateB = parseDate(b.courseDate);
+                    // 新しい日程（未来）を上にする
+                    return currentSort.order === 'asc' ? dateA - dateB : dateB - dateA;
                 }
 
                 // その他の項目
