@@ -319,9 +319,9 @@
                         { label: '玉掛け', data: months.map((_, i) => getY(i, 't')), borderColor: '#00a2ff', tension: 0.4, borderWidth: 3 },
                         { label: 'フォーク', data: months.map((_, i) => getY(i, 'f')), borderColor: '#10b981', tension: 0.4, borderWidth: 3 },
                         { label: 'クレーン', data: months.map((_, i) => getY(i, 'c')), borderColor: '#f472b6', tension: 0.4, borderWidth: 3 },
-                        { label: '前年:玉掛', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.t_prs || 0)), borderColor: '#00a2ff44', borderDash: [5, 5], tension: 0.3, fill: false },
-                        { label: '前年:ﾌｫｰｸ', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.f_prs || 0)), borderColor: '#10b98144', borderDash: [5, 5], tension: 0.3, fill: false },
-                        { label: '前年:ｸﾚｰﾝ', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.c_prs || 0)), borderColor: '#f472b644', borderDash: [5, 5], tension: 0.3, fill: false }
+                        { label: '前年:玉掛', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.t_prs || 0)), borderColor: '#00a2ff88', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
+                        { label: '前年:ﾌｫｰｸ', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.f_prs || 0)), borderColor: '#10b98188', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
+                        { label: '前年:ｸﾚｰﾝ', data: months.map((_, i) => (statsData[`${fy-1}_${i}`]?.c_prs || 0)), borderColor: '#f472b688', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 }
                     ]
                 },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#fff' } } }, scales: { y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#fff' } }, x: { grid: { display: false }, ticks: { color: '#fff' } } } }
