@@ -220,17 +220,30 @@ function updateDashboard() {
     const targetM = document.getElementById('target-month-select').value;
     const filterC = document.getElementById('course-filter').value;
     
-    // 【修正】申込日ではなく「講習開始日」を基準にフィルタリング
     const fyData = reservations.filter(r => {
-        // ステータスが取消(revoked)または仮申込(full以外)は除外
-        if(!r.startDate || r.status === 'revoked' || r.mode !== 'full') return false;
+        // ステータスが取消(revoked)または本申込(full)以外は除外
+        if(!r.courseDate || r.status === 'revoked' || r.mode !== 'full') return false;
+
+        // 【解析】"12/16-12/18" から開始月を取得
+        const dateMatch = r.courseDate.match(/^(\d+)\/(\d+)/);
+        if (!dateMatch) return false;
         
-        const startD = new Date(r.startDate);
-        if (isNaN(startD.getTime())) return false;
+        const resMonth = parseInt(dateMatch[1]); // 例: 12
+        const resDay = parseInt(dateMatch[2]);   // 例: 16
+
+        // 申込日(createdAt)の年から、講習の「年」を推測
+        // ※申込が6月で講習が7月の場合は同じ年、申込が12月で講習が1月の場合は翌年とするロジック
+        const createdDate = r.createdAt ? r.createdAt.toDate() : new Date();
+        let resYear = createdDate.getFullYear();
+        if (createdDate.getMonth() + 1 === 12 && resMonth === 1) resYear++;
+        if (createdDate.getMonth() + 1 === 1 && resMonth === 12) resYear--;
 
         // 会計年度の判定 (7月開始〜翌6月終了)
-        const resMonth = startD.getMonth() + 1;
-        const resFY = (resMonth >= 7 ? startD.getFullYear() : startD.getFullYear() - 1).toString();
+        const resFY = (resMonth >= 7 ? resYear : resYear - 1).toString();
+        
+        // 判定用に一時的に解析データをオブジェクトに持たせる
+        r._parsedMonth = resMonth;
+        r._parsedYear = resYear;
         
         return resFY === fy;
     });
@@ -241,15 +254,14 @@ function updateDashboard() {
         let t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
 
         fyData.forEach(r => {
-            const startD = new Date(r.startDate);
-            // 月インデックス：7月=0, 8月=1...6月=11
-            const resMonth = startD.getMonth() + 1;
+            const resMonth = r._parsedMonth;
+            // 月インデックス：7月=0, 8月=1...12月=5, 1月=6...6月=11
             const ridx = resMonth >= 7 ? resMonth - 7 : resMonth + 5;
             
             if(ridx !== mIdx) return;
             
-            // 時間外受付(AH)の判定だけは「申込日(createdAt)」を参照
-            const createdD = r.createdAt ? r.createdAt.toDate() : startD;
+            // 時間外受付(AH)の判定は「申込日(createdAt)」を参照
+            const createdD = r.createdAt ? r.createdAt.toDate() : new Date();
             const isAH = createdD.getHours() < 8 || createdD.getHours() >= 17;
 
             const cName = r.courseName || "";
@@ -257,7 +269,7 @@ function updateDashboard() {
                 t_full++; t_sales += 27000; if(isAH) t_ah++;
             } else if(cName.includes("クレーン")) { 
                 c_full++; c_sales += 37000; if(isAH) c_ah++;
-            } else if(cName.includes("31H") || cName.includes("フォーク")) { 
+            } else if(cName.includes("31H") || cName.includes("11H") || cName.includes("フォーク")) { 
                 f_full++; f_sales += 32000; if(isAH) f_ah++;
             }
         });
@@ -300,7 +312,7 @@ function updateDashboard() {
 
     if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
 
-    // カードへの反映
+    // 数値をカードに反映
     document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
     document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
     document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
@@ -310,7 +322,6 @@ function updateDashboard() {
     
     renderCharts(fy, sysCounts);
 }
-
         function renderCharts(fy, sysCounts) {
             const ctx = document.getElementById('mainChart').getContext('2d');
             const targetM = document.getElementById('target-month-select').value;
