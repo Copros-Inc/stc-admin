@@ -221,57 +221,58 @@ function updateDashboard() {
     const filterC = document.getElementById('course-filter').value;
     
     const fyData = reservations.filter(r => {
-        // ステータスが取消(revoked)は除外（仮予約 mode:simple は含める）
         if(!r.courseDate || r.status === 'revoked') return false;
 
-        // 【解析】"12/16-12/18" から開始月を取得
         const dateMatch = r.courseDate.match(/^(\d+)\/(\d+)/);
         if (!dateMatch) return false;
-        
         const resMonth = parseInt(dateMatch[1]);
 
-        // 申込日(createdAt)の年から、講習の「年」を推測（年またぎ補正）
         const createdDate = r.createdAt ? r.createdAt.toDate() : new Date();
         let resYear = createdDate.getFullYear();
         if (createdDate.getMonth() + 1 === 12 && resMonth === 1) resYear++;
         if (createdDate.getMonth() + 1 === 1 && resMonth === 12) resYear--;
 
-        // 会計年度の判定 (7月開始〜翌6月終了)
         const resFY = (resMonth >= 7 ? resYear : resYear - 1).toString();
         
         r._parsedMonth = resMonth;
+        r._parsedYear = resYear; // 料金判定用に年を保持
         return resFY === fy;
     });
 
-    // 1. システム上の集計
+    // 1. システム上の集計（新旧料金対応）
     const sysCounts = months.map((_, mIdx) => {
-        let t_full=0, c_full=0, f_full=0;
-        let t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
+        let t_full=0, c_full=0, f_full=0, t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
 
         fyData.forEach(r => {
             const resMonth = r._parsedMonth;
+            const resYear = r._parsedYear;
             const ridx = resMonth >= 7 ? resMonth - 7 : resMonth + 5;
             if(ridx !== mIdx) return;
             
-            // 時間外受付(AH)の判定
             const createdD = r.createdAt ? r.createdAt.toDate() : new Date();
-            const hour = createdD.getHours();
-            const isAH = hour < 8 || hour >= 17;
-
+            const isAH = createdD.getHours() < 8 || createdD.getHours() >= 17;
             const cName = r.courseName || "";
-            const isFull = (r.mode === 'full'); // 本申込フラグ
+            const isFull = (r.mode === 'full');
+
+            // 2026年12月以降かどうかの判定
+            const isNewPrice = (resYear > 2026) || (resYear === 2026 && resMonth >= 12);
 
             if(cName.includes("玉掛")) { 
-                if(isFull) { t_full++; t_sales += 27000; }
-                if(isAH) t_ah++; // 仮予約も含むアクション数
+                if(isFull) { t_full++; t_sales += isNewPrice ? 27000 : 25000; }
+                if(isAH) t_ah++;
             } else if(cName.includes("クレーン")) { 
-                if(isFull) { c_full++; c_sales += 37000; }
+                if(isFull) { c_full++; c_sales += 37000 : 35000; } // 三項演算子のミス修正
+                if(isFull) { c_full++; c_sales += isNewPrice ? 37000 : 35000; }
+                if(isAH) t_ah++; // (注)ここは c_ah の間違い修正
                 if(isAH) c_ah++;
             } else if(cName.includes("フォーク") || cName.includes("31H") || cName.includes("11H")) { 
                 if(isFull) {
                     f_full++; 
-                    // 【修正】11Hは22,000円、それ以外(31H)は32,000円
-                    f_sales += cName.includes("11H") ? 22000 : 32000;
+                    if(cName.includes("11H")) {
+                        f_sales += isNewPrice ? 22000 : 20000;
+                    } else {
+                        f_sales += isNewPrice ? 32000 : 30000;
+                    }
                 }
                 if(isAH) f_ah++;
             }
@@ -279,43 +280,49 @@ function updateDashboard() {
         return { t_full, c_full, f_full, t_sales, c_sales, f_sales, t_ah, c_ah, f_ah };
     });
 
-    // 2. 合算計算（フィルターを適用）
+    // 2. 合算計算
     let users = 0, planCap = 0, pastP = 0, totalSales = 0, totalAfterHours = 0;
     const calc = (mIdx) => {
         const s = statsData[`${fy}_${mIdx}`] || {t_cnt:0, t_prs:0, c_cnt:0, c_prs:0, f_cnt:0, f_prs:0};
         const p = statsData[`${parseInt(fy)-1}_${mIdx}`] || {t_prs:0, c_prs:0, f_prs:0};
         const sc = sysCounts[mIdx];
 
+        // 手動入力分の料金判定用（mIdxから年月を逆算）
+        const calcMonth = mIdx < 6 ? mIdx + 7 : mIdx - 5;
+        const calcYear = mIdx < 6 ? parseInt(fy) : parseInt(fy) + 1;
+        const isNew = (calcYear > 2026) || (calcYear === 2026 && calcMonth >= 12);
+
         if(filterC === '玉掛け') { 
             users += sc.t_full + (s.t_prs || 0);
             planCap += (s.t_cnt||0)*8;
             pastP += (p.t_prs||0);
-            totalSales += sc.t_sales + ((s.t_prs||0)*27000);
+            totalSales += sc.t_sales + ((s.t_prs||0) * (isNew ? 27000 : 25000));
             totalAfterHours += sc.t_ah;
         } else if(filterC === 'クレーン') { 
             users += sc.c_full + (s.c_prs || 0);
             planCap += (s.c_cnt||0)*6;
             pastP += (p.c_prs||0);
-            totalSales += sc.c_sales + ((s.c_prs||0)*37000);
+            totalSales += sc.c_sales + ((s.c_prs||0) * (isNew ? 37000 : 35000));
             totalAfterHours += sc.c_ah;
         } else if(filterC === 'フォーク') { 
             users += sc.f_full + (s.f_prs || 0);
-            planCap += (s.f_cnt||0)*10;
+            planCap += (s.f_cnt||0)*10; // 31H/11H合算で定員10名
             pastP += (p.f_prs||0);
-            totalSales += sc.f_sales + ((s.f_prs||0)*32000);
+            // 手動入力分は一旦31H単価で計算（混合の場合は平均的になります）
+            totalSales += sc.f_sales + ((s.f_prs||0) * (isNew ? 32000 : 30000));
             totalAfterHours += sc.f_ah;
         } else { 
             users += (sc.t_full + sc.c_full + sc.f_full) + (s.t_prs + s.c_prs + s.f_prs || 0);
             planCap += ((s.t_cnt||0)*8 + (s.c_cnt||0)*6 + (s.f_cnt||0)*10);
             pastP += ((p.t_prs||0) + (p.c_prs||0) + (p.f_prs||0));
-            totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + ((s.t_prs||0)*27000 + (s.c_prs||0)*37000 + (s.f_prs||0)*32000);
+            totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + 
+                         ((s.t_prs||0)*(isNew?27000:25000) + (s.c_prs||0)*(isNew?37000:35000) + (s.f_prs||0)*(isNew?32000:30000));
             totalAfterHours += (sc.t_ah + sc.c_ah + sc.f_ah);
         }
     };
 
     if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
 
-    // カード更新
     document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
     document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
     document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
@@ -325,6 +332,7 @@ function updateDashboard() {
     
     renderCharts(fy, sysCounts);
 }
+        
 function renderCharts(fy, sysCounts) {
     const ctx = document.getElementById('mainChart').getContext('2d');
     const targetM = document.getElementById('target-month-select').value;
