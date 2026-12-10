@@ -215,90 +215,101 @@
             try { await setDoc(doc(db, "settings", "management_stats_v2"), statsData); alert("保存しました"); window.closePastDataModal(); updateDashboard(); } catch (e) { alert(e.message); }
         };
 
-        function updateDashboard() {
-            const fy = document.getElementById('fiscal-year-select').value;
-            const targetM = document.getElementById('target-month-select').value;
-            const filterC = document.getElementById('course-filter').value;
+function updateDashboard() {
+    const fy = document.getElementById('fiscal-year-select').value;
+    const targetM = document.getElementById('target-month-select').value;
+    const filterC = document.getElementById('course-filter').value;
+    
+    // 【修正】申込日ではなく「講習開始日」を基準にフィルタリング
+    const fyData = reservations.filter(r => {
+        // ステータスが取消(revoked)または仮申込(full以外)は除外
+        if(!r.startDate || r.status === 'revoked' || r.mode !== 'full') return false;
+        
+        const startD = new Date(r.startDate);
+        if (isNaN(startD.getTime())) return false;
+
+        // 会計年度の判定 (7月開始〜翌6月終了)
+        const resMonth = startD.getMonth() + 1;
+        const resFY = (resMonth >= 7 ? startD.getFullYear() : startD.getFullYear() - 1).toString();
+        
+        return resFY === fy;
+    });
+
+    // 1. システム上の集計
+    const sysCounts = months.map((_, mIdx) => {
+        let t_full=0, c_full=0, f_full=0;
+        let t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
+
+        fyData.forEach(r => {
+            const startD = new Date(r.startDate);
+            // 月インデックス：7月=0, 8月=1...6月=11
+            const resMonth = startD.getMonth() + 1;
+            const ridx = resMonth >= 7 ? resMonth - 7 : resMonth + 5;
             
-            const fyData = reservations.filter(r => {
-                if(!r.createdAt || r.status === 'revoked') return false;
-                const d = r.createdAt.toDate();
-                const resFY = (d.getMonth() + 1 >= 7 ? d.getFullYear() : d.getFullYear() - 1).toString();
-                return resFY === fy;
-            });
-
-            // 1. システム上の集計（科目別に細かく分ける）
-            const sysCounts = months.map((_, mIdx) => {
-                let t_all=0, c_all=0, f_all=0, t_full=0, c_full=0, f_full=0;
-                let t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
-
-                fyData.forEach(r => {
-                    const d = r.createdAt.toDate();
-                    const ridx = d.getMonth() + 1 >= 7 ? d.getMonth() + 1 - 7 : d.getMonth() + 1 + 5;
-                    if(ridx !== mIdx) return;
-                    
-                    const cName = r.courseName || "";
-                    const isAH = d.getHours() < 8 || d.getHours() >= 17;
-
-                    if(cName.includes("玉掛")) { 
-                        t_all++; if(isAH) t_ah++; 
-                        if(r.mode === 'full') { t_full++; t_sales += 27000; }
-                    } else if(cName.includes("クレーン")) { 
-                        c_all++; if(isAH) c_ah++; 
-                        if(r.mode === 'full') { c_full++; c_sales += 37000; }
-                    } else if(cName.includes("31H")) { 
-                        f_all++; if(isAH) f_ah++; 
-                        if(r.mode === 'full') { f_full++; f_sales += 32000; }
-                    }
-                });
-                return { t_all, c_all, f_all, t_full, c_full, f_full, t_sales, c_sales, f_sales, t_ah, c_ah, f_ah };
-            });
-
-            // 2. 合算計算（フィルターを全カードに適用）
-            let users = 0, planCap = 0, pastP = 0, totalSales = 0, totalAfterHours = 0;
-            const calc = (mIdx) => {
-                const s = statsData[`${fy}_${mIdx}`] || {};
-                const p = statsData[`${fy-1}_${mIdx}`] || {};
-                const sc = sysCounts[mIdx];
-
-                if(filterC === '玉掛け') { 
-                    users += sc.t_full + (s.t_prs || 0);
-                    planCap += (s.t_cnt||0)*8;
-                    pastP += (p.t_prs||0);
-                    totalSales += sc.t_sales + ((s.t_prs||0)*27000);
-                    totalAfterHours += sc.t_ah;
-                } else if(filterC === 'クレーン') { 
-                    users += sc.c_full + (s.c_prs || 0);
-                    planCap += (s.c_cnt||0)*6;
-                    pastP += (p.c_prs||0);
-                    totalSales += sc.c_sales + ((s.c_prs||0)*37000);
-                    totalAfterHours += sc.c_ah;
-                } else if(filterC === 'フォーク') { 
-                    users += sc.f_full + (s.f_prs || 0);
-                    planCap += (s.f_cnt||0)*10;
-                    pastP += (p.f_prs||0);
-                    totalSales += sc.f_sales + ((s.f_prs||0)*32000);
-                    totalAfterHours += sc.f_ah;
-                } else { 
-                    users += (sc.t_full + sc.c_full + sc.f_full) + (s.t_prs + s.c_prs + s.f_prs || 0);
-                    planCap += (s.t_cnt*8 + s.c_cnt*6 + s.f_cnt*10);
-                    pastP += (p.t_prs + p.c_prs + p.f_prs || 0);
-                    totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + ((s.t_prs||0)*27000 + (s.c_prs||0)*37000 + (s.f_prs||0)*32000);
-                    totalAfterHours += (sc.t_ah + sc.c_ah + sc.f_ah);
-                }
-            };
-            if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
-
-            // 3. 全ての数値をカードに反映
-            document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
-            document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
-            document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
-            document.getElementById('card-afterhours').innerHTML = totalAfterHours + ' <span class="text-xs opacity-40">件</span>';
-            document.getElementById('card-sales').innerHTML = '¥' + totalSales.toLocaleString() + ' <span class="text-xs opacity-40">-</span>';
-            document.getElementById('card-growth').innerHTML = (pastP > 0 ? ((users/pastP)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
+            if(ridx !== mIdx) return;
             
-            renderCharts(fy, sysCounts);
+            // 時間外受付(AH)の判定だけは「申込日(createdAt)」を参照
+            const createdD = r.createdAt ? r.createdAt.toDate() : startD;
+            const isAH = createdD.getHours() < 8 || createdD.getHours() >= 17;
+
+            const cName = r.courseName || "";
+            if(cName.includes("玉掛")) { 
+                t_full++; t_sales += 27000; if(isAH) t_ah++;
+            } else if(cName.includes("クレーン")) { 
+                c_full++; c_sales += 37000; if(isAH) c_ah++;
+            } else if(cName.includes("31H") || cName.includes("フォーク")) { 
+                f_full++; f_sales += 32000; if(isAH) f_ah++;
+            }
+        });
+        return { t_full, c_full, f_full, t_sales, c_sales, f_sales, t_ah, c_ah, f_ah };
+    });
+
+    // 2. 合算計算（フィルターを適用）
+    let users = 0, planCap = 0, pastP = 0, totalSales = 0, totalAfterHours = 0;
+    const calc = (mIdx) => {
+        const s = statsData[`${fy}_${mIdx}`] || {t_cnt:0, t_prs:0, c_cnt:0, c_prs:0, f_cnt:0, f_prs:0};
+        const p = statsData[`${parseInt(fy)-1}_${mIdx}`] || {t_prs:0, c_prs:0, f_prs:0};
+        const sc = sysCounts[mIdx];
+
+        if(filterC === '玉掛け') { 
+            users += sc.t_full + (s.t_prs || 0);
+            planCap += (s.t_cnt||0)*8;
+            pastP += (p.t_prs||0);
+            totalSales += sc.t_sales + ((s.t_prs||0)*27000);
+            totalAfterHours += sc.t_ah;
+        } else if(filterC === 'クレーン') { 
+            users += sc.c_full + (s.c_prs || 0);
+            planCap += (s.c_cnt||0)*6;
+            pastP += (p.c_prs||0);
+            totalSales += sc.c_sales + ((s.c_prs||0)*37000);
+            totalAfterHours += sc.c_ah;
+        } else if(filterC === 'フォーク') { 
+            users += sc.f_full + (s.f_prs || 0);
+            planCap += (s.f_cnt||0)*10;
+            pastP += (p.f_prs||0);
+            totalSales += sc.f_sales + ((s.f_prs||0)*32000);
+            totalAfterHours += sc.f_ah;
+        } else { 
+            users += (sc.t_full + sc.c_full + sc.f_full) + (s.t_prs + s.c_prs + s.f_prs || 0);
+            planCap += ((s.t_cnt||0)*8 + (s.c_cnt||0)*6 + (s.f_cnt||0)*10);
+            pastP += ((p.t_prs||0) + (p.c_prs||0) + (p.f_prs||0));
+            totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + ((s.t_prs||0)*27000 + (s.c_prs||0)*37000 + (s.f_prs||0)*32000);
+            totalAfterHours += (sc.t_ah + sc.c_ah + sc.f_ah);
         }
+    };
+
+    if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
+
+    // カードへの反映
+    document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
+    document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
+    document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
+    document.getElementById('card-afterhours').innerHTML = totalAfterHours + ' <span class="text-xs opacity-40">件</span>';
+    document.getElementById('card-sales').innerHTML = '¥' + totalSales.toLocaleString() + ' <span class="text-xs opacity-40">-</span>';
+    document.getElementById('card-growth').innerHTML = (pastP > 0 ? ((users/pastP)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
+    
+    renderCharts(fy, sysCounts);
+}
 
         function renderCharts(fy, sysCounts) {
             const ctx = document.getElementById('mainChart').getContext('2d');
