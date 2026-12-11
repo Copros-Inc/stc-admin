@@ -145,26 +145,15 @@
         let statsData = {}; 
         let currentModalYear = 2025;
         const months = ["7月", "8月", "9月", "10月", "11月", "12月", "1月", "2月", "3月", "4月", "5月", "6月"];
-        const prices = { "玉掛け": 27000, "クレーン": 37000, "31H": 32000, "11H": 22000, "その他": 15000 };
-        const courseConfig = {
-            "玉掛け": { color: "#00a2ff" }, // 水色
-            "クレーン": { color: "#f472b6" }, // ピンク
-            "フォーク": { color: "#10b981" }  // 緑
-        };
 
         signInAnonymously(auth).then(async () => {
             const res = await getDoc(doc(db, "settings", "management_stats_v2"));
             if(res.exists()) statsData = res.data();
-            // --- [修正] 現在の年度と月（7月開始）を正確に計算 ---
             const now = new Date();
             const year = now.getFullYear();
-            const month = now.getMonth() + 1; // 1-12
-
-            // 会計年度：7月以降はその年、6月以前は「西暦-1」が年度
+            const month = now.getMonth() + 1;
             const currentFY = month >= 7 ? year : year - 1;
             document.getElementById('fiscal-year-select').value = currentFY.toString();
-
-            // 月インデックス：7月=0, 11月=4, 6月=11
             const monthIdx = month >= 7 ? month - 7 : month + 5;
             document.getElementById('target-month-select').value = monthIdx.toString();
 
@@ -215,204 +204,135 @@
             try { await setDoc(doc(db, "settings", "management_stats_v2"), statsData); alert("保存しました"); window.closePastDataModal(); updateDashboard(); } catch (e) { alert(e.message); }
         };
 
-function updateDashboard() {
-    const fy = document.getElementById('fiscal-year-select').value;
-    const targetM = document.getElementById('target-month-select').value;
-    const filterC = document.getElementById('course-filter').value;
-    
-    const fyData = reservations.filter(r => {
-        if(!r.courseDate || r.status === 'revoked') return false;
-
-        const dateMatch = r.courseDate.match(/^(\d+)\/(\d+)/);
-        if (!dateMatch) return false;
-        const resMonth = parseInt(dateMatch[1]);
-
-        const createdDate = r.createdAt ? r.createdAt.toDate() : new Date();
-        let resYear = createdDate.getFullYear();
-        if (createdDate.getMonth() + 1 === 12 && resMonth === 1) resYear++;
-        if (createdDate.getMonth() + 1 === 1 && resMonth === 12) resYear--;
-
-        const resFY = (resMonth >= 7 ? resYear : resYear - 1).toString();
-        
-        r._parsedMonth = resMonth;
-        r._parsedYear = resYear; // 料金判定用に年を保持
-        return resFY === fy;
-    });
-
-    // 1. システム上の集計（新旧料金対応）
-    const sysCounts = months.map((_, mIdx) => {
-        let t_full=0, c_full=0, f_full=0, t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
-
-        fyData.forEach(r => {
-            const resMonth = r._parsedMonth;
-            const resYear = r._parsedYear;
-            const ridx = resMonth >= 7 ? resMonth - 7 : resMonth + 5;
-            if(ridx !== mIdx) return;
+        function updateDashboard() {
+            const fy = document.getElementById('fiscal-year-select').value;
+            const targetM = document.getElementById('target-month-select').value;
+            const filterC = document.getElementById('course-filter').value;
             
-            const createdD = r.createdAt ? r.createdAt.toDate() : new Date();
-            const isAH = createdD.getHours() < 8 || createdD.getHours() >= 17;
-            const cName = r.courseName || "";
-            const isFull = (r.mode === 'full');
+            const fyData = reservations.filter(r => {
+                if(!r.courseDate || r.status === 'revoked') return false;
+                const dateMatch = r.courseDate.match(/^(\d+)\/(\d+)/);
+                if (!dateMatch) return false;
+                const resMonth = parseInt(dateMatch[1]);
+                const createdDate = r.createdAt ? r.createdAt.toDate() : new Date();
+                let resYear = createdDate.getFullYear();
+                if (createdDate.getMonth() + 1 === 12 && resMonth === 1) resYear++;
+                if (createdDate.getMonth() + 1 === 1 && resMonth === 12) resYear--;
+                const resFY = (resMonth >= 7 ? resYear : resYear - 1).toString();
+                r._parsedMonth = resMonth;
+                r._parsedYear = resYear;
+                return resFY === fy;
+            });
 
-            // 2026年12月以降かどうかの判定
-            const isNewPrice = (resYear > 2026) || (resYear === 2026 && resMonth >= 12);
+            const sysCounts = months.map((_, mIdx) => {
+                let t_full=0, c_full=0, f_full=0, t_sales=0, c_sales=0, f_sales=0, t_ah=0, c_ah=0, f_ah=0;
+                fyData.forEach(r => {
+                    const resMonth = r._parsedMonth;
+                    const resYear = r._parsedYear;
+                    const ridx = resMonth >= 7 ? resMonth - 7 : resMonth + 5;
+                    if(ridx !== mIdx) return;
+                    const createdD = r.createdAt ? r.createdAt.toDate() : new Date();
+                    const hour = createdD.getHours();
+                    const isAH = hour < 8 || hour >= 17;
+                    const cName = r.courseName || "";
+                    const isFull = (r.mode === 'full');
+                    const isNewPrice = (resYear > 2026) || (resYear === 2026 && resMonth >= 12);
 
-            if(cName.includes("玉掛")) { 
-                if(isFull) { t_full++; t_sales += isNewPrice ? 27000 : 25000; }
-                if(isAH) t_ah++;
-            } else if(cName.includes("クレーン")) { 
-                if(isFull) { c_full++; c_sales += 37000 : 35000; } // 三項演算子のミス修正
-                if(isFull) { c_full++; c_sales += isNewPrice ? 37000 : 35000; }
-                if(isAH) t_ah++; // (注)ここは c_ah の間違い修正
-                if(isAH) c_ah++;
-            } else if(cName.includes("フォーク") || cName.includes("31H") || cName.includes("11H")) { 
-                if(isFull) {
-                    f_full++; 
-                    if(cName.includes("11H")) {
-                        f_sales += isNewPrice ? 22000 : 20000;
-                    } else {
-                        f_sales += isNewPrice ? 32000 : 30000;
+                    if(cName.includes("玉掛")) { 
+                        if(isFull) { t_full++; t_sales += isNewPrice ? 27000 : 25000; }
+                        if(isAH) t_ah++;
+                    } else if(cName.includes("クレーン")) { 
+                        if(isFull) { c_full++; c_sales += isNewPrice ? 37000 : 35000; }
+                        if(isAH) c_ah++;
+                    } else if(cName.includes("フォーク") || cName.includes("31H") || cName.includes("11H")) { 
+                        if(isFull) {
+                            f_full++; 
+                            if(cName.includes("11H")) f_sales += isNewPrice ? 22000 : 20000;
+                            else f_sales += isNewPrice ? 32000 : 30000;
+                        }
+                        if(isAH) f_ah++;
                     }
+                });
+                return { t_full, c_full, f_full, t_sales, c_sales, f_sales, t_ah, c_ah, f_ah };
+            });
+
+            let users = 0, planCap = 0, pastP = 0, totalSales = 0, totalAfterHours = 0;
+            const calc = (mIdx) => {
+                const s = statsData[`${fy}_${mIdx}`] || {t_cnt:0, t_prs:0, c_cnt:0, c_prs:0, f_cnt:0, f_prs:0};
+                const p = statsData[`${parseInt(fy)-1}_${mIdx}`] || {t_prs:0, c_prs:0, f_prs:0};
+                const sc = sysCounts[mIdx];
+                const calcMonth = mIdx < 6 ? mIdx + 7 : mIdx - 5;
+                const calcYear = mIdx < 6 ? parseInt(fy) : parseInt(fy) + 1;
+                const isNew = (calcYear > 2026) || (calcYear === 2026 && calcMonth >= 12);
+
+                if(filterC === '玉掛け') { 
+                    users += sc.t_full + (s.t_prs || 0); planCap += (s.t_cnt||0)*8; pastP += (p.t_prs||0);
+                    totalSales += sc.t_sales + ((s.t_prs||0) * (isNew ? 27000 : 25000)); totalAfterHours += sc.t_ah;
+                } else if(filterC === 'クレーン') { 
+                    users += sc.c_full + (s.c_prs || 0); planCap += (s.c_cnt||0)*6; pastP += (p.c_prs||0);
+                    totalSales += sc.c_sales + ((s.c_prs||0) * (isNew ? 37000 : 35000)); totalAfterHours += sc.c_ah;
+                } else if(filterC === 'フォーク') { 
+                    users += sc.f_full + (s.f_prs || 0); planCap += (s.f_cnt||0)*10; pastP += (p.f_prs||0);
+                    totalSales += sc.f_sales + ((s.f_prs||0) * (isNew ? 32000 : 30000)); totalAfterHours += sc.f_ah;
+                } else { 
+                    users += (sc.t_full + sc.c_full + sc.f_full) + (s.t_prs + s.c_prs + s.f_prs || 0);
+                    planCap += ((s.t_cnt||0)*8 + (s.c_cnt||0)*6 + (s.f_cnt||0)*10);
+                    pastP += ((p.t_prs||0) + (p.c_prs||0) + (p.f_prs||0));
+                    totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + ((s.t_prs||0)*(isNew?27000:25000) + (s.c_prs||0)*(isNew?37000:35000) + (s.f_prs||0)*(isNew?32000:30000));
+                    totalAfterHours += (sc.t_ah + sc.c_ah + sc.f_ah);
                 }
-                if(isAH) f_ah++;
-            }
-        });
-        return { t_full, c_full, f_full, t_sales, c_sales, f_sales, t_ah, c_ah, f_ah };
-    });
+            };
 
-    // 2. 合算計算
-    let users = 0, planCap = 0, pastP = 0, totalSales = 0, totalAfterHours = 0;
-    const calc = (mIdx) => {
-        const s = statsData[`${fy}_${mIdx}`] || {t_cnt:0, t_prs:0, c_cnt:0, c_prs:0, f_cnt:0, f_prs:0};
-        const p = statsData[`${parseInt(fy)-1}_${mIdx}`] || {t_prs:0, c_prs:0, f_prs:0};
-        const sc = sysCounts[mIdx];
+            if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
 
-        // 手動入力分の料金判定用（mIdxから年月を逆算）
-        const calcMonth = mIdx < 6 ? mIdx + 7 : mIdx - 5;
-        const calcYear = mIdx < 6 ? parseInt(fy) : parseInt(fy) + 1;
-        const isNew = (calcYear > 2026) || (calcYear === 2026 && calcMonth >= 12);
-
-        if(filterC === '玉掛け') { 
-            users += sc.t_full + (s.t_prs || 0);
-            planCap += (s.t_cnt||0)*8;
-            pastP += (p.t_prs||0);
-            totalSales += sc.t_sales + ((s.t_prs||0) * (isNew ? 27000 : 25000));
-            totalAfterHours += sc.t_ah;
-        } else if(filterC === 'クレーン') { 
-            users += sc.c_full + (s.c_prs || 0);
-            planCap += (s.c_cnt||0)*6;
-            pastP += (p.c_prs||0);
-            totalSales += sc.c_sales + ((s.c_prs||0) * (isNew ? 37000 : 35000));
-            totalAfterHours += sc.c_ah;
-        } else if(filterC === 'フォーク') { 
-            users += sc.f_full + (s.f_prs || 0);
-            planCap += (s.f_cnt||0)*10; // 31H/11H合算で定員10名
-            pastP += (p.f_prs||0);
-            // 手動入力分は一旦31H単価で計算（混合の場合は平均的になります）
-            totalSales += sc.f_sales + ((s.f_prs||0) * (isNew ? 32000 : 30000));
-            totalAfterHours += sc.f_ah;
-        } else { 
-            users += (sc.t_full + sc.c_full + sc.f_full) + (s.t_prs + s.c_prs + s.f_prs || 0);
-            planCap += ((s.t_cnt||0)*8 + (s.c_cnt||0)*6 + (s.f_cnt||0)*10);
-            pastP += ((p.t_prs||0) + (p.c_prs||0) + (p.f_prs||0));
-            totalSales += (sc.t_sales + sc.c_sales + sc.f_sales) + 
-                         ((s.t_prs||0)*(isNew?27000:25000) + (s.c_prs||0)*(isNew?37000:35000) + (s.f_prs||0)*(isNew?32000:30000));
-            totalAfterHours += (sc.t_ah + sc.c_ah + sc.f_ah);
+            document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
+            document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
+            document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
+            document.getElementById('card-afterhours').innerHTML = totalAfterHours + ' <span class="text-xs opacity-40">件</span>';
+            document.getElementById('card-sales').innerHTML = '¥' + totalSales.toLocaleString() + ' <span class="text-xs opacity-40">-</span>';
+            document.getElementById('card-growth').innerHTML = (pastP > 0 ? ((users/pastP)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
+            
+            renderCharts(fy, sysCounts);
         }
-    };
-
-    if(targetM === 'all') months.forEach((_, i) => calc(i)); else calc(parseInt(targetM));
-
-    document.getElementById('card-users').innerHTML = users + ' <span class="text-xs opacity-40">名</span>';
-    document.getElementById('card-empty').innerHTML = Math.max(0, planCap - users) + ' <span class="text-xs opacity-40">席</span>';
-    document.getElementById('card-target').innerHTML = (planCap > 0 ? ((users/planCap)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
-    document.getElementById('card-afterhours').innerHTML = totalAfterHours + ' <span class="text-xs opacity-40">件</span>';
-    document.getElementById('card-sales').innerHTML = '¥' + totalSales.toLocaleString() + ' <span class="text-xs opacity-40">-</span>';
-    document.getElementById('card-growth').innerHTML = (pastP > 0 ? ((users/pastP)*100).toFixed(1) : "--") + ' <span class="text-xs opacity-40">%</span>';
-    
-    renderCharts(fy, sysCounts);
-}
         
-function renderCharts(fy, sysCounts) {
-    const ctx = document.getElementById('mainChart').getContext('2d');
-    const targetM = document.getElementById('target-month-select').value;
-    
-    // 【修正】getY関数を「受講日基準の集計結果(sysCounts)」を参照するように変更
-    const getY = (mIdx, type) => {
-        const sc = sysCounts[mIdx]; 
-        const s = statsData[`${fy}_${mIdx}`] || {};
-        if(type === 't') return sc.t_full + (s.t_prs || 0); // 玉掛け(本申込+手動)
-        if(type === 'c') return sc.c_full + (s.c_prs || 0); // クレーン(本申込+手動)
-        if(type === 'f') return sc.f_full + (s.f_prs || 0); // フォーク(本申込+手動)
-        return 0;
-    };
+        function renderCharts(fy, sysCounts) {
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            const targetM = document.getElementById('target-month-select').value;
+            const getY = (mIdx, type) => {
+                const sc = sysCounts[mIdx] || {t_full:0, c_full:0, f_full:0}; 
+                const s = statsData[`${fy}_${mIdx}`] || {};
+                if(type === 't') return (sc.t_full || 0) + (s.t_prs || 0);
+                if(type === 'c') return (sc.c_full || 0) + (s.c_prs || 0);
+                if(type === 'f') return (sc.f_full || 0) + (s.f_prs || 0);
+                return 0;
+            };
 
-    if(mainChart) mainChart.destroy();
-    mainChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: months,
-            datasets: [
-                { label: '玉掛け', data: months.map((_, i) => getY(i, 't')), borderColor: '#00a2ff', tension: 0.4, borderWidth: 3 },
-                { label: 'フォーク', data: months.map((_, i) => getY(i, 'f')), borderColor: '#10b981', tension: 0.4, borderWidth: 3 },
-                { label: 'クレーン', data: months.map((_, i) => getY(i, 'c')), borderColor: '#f472b6', tension: 0.4, borderWidth: 3 },
-                // 前年実績（点線）
-                { label: '前年:玉掛', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.t_prs || 0)), borderColor: '#00a2ff88', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
-                { label: '前年:ﾌｫｰｸ', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.f_prs || 0)), borderColor: '#10b98188', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
-                { label: '前年:ｸﾚｰﾝ', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.c_prs || 0)), borderColor: '#f472b688', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 }
-            ]
-        },
-        options: { 
-            responsive: true, 
-            maintainAspectRatio: false, 
-            plugins: { legend: { labels: { color: '#fff' } } }, 
-            scales: { 
-                y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#fff' } }, 
-                x: { grid: { display: false }, ticks: { color: '#fff' } } 
-            } 
+            if(mainChart) mainChart.destroy();
+            mainChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: months,
+                    datasets: [
+                        { label: '玉掛け', data: months.map((_, i) => getY(i, 't')), borderColor: '#00a2ff', tension: 0.4, borderWidth: 3 },
+                        { label: 'フォーク', data: months.map((_, i) => getY(i, 'f')), borderColor: '#10b981', tension: 0.4, borderWidth: 3 },
+                        { label: 'クレーン', data: months.map((_, i) => getY(i, 'c')), borderColor: '#f472b6', tension: 0.4, borderWidth: 3 },
+                        { label: '前年:玉掛', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.t_prs || 0)), borderColor: '#00a2ff88', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
+                        { label: '前年:ﾌｫｰｸ', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.f_prs || 0)), borderColor: '#10b98188', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 },
+                        { label: '前年:ｸﾚｰﾝ', data: months.map((_, i) => (statsData[`${parseInt(fy)-1}_${i}`]?.c_prs || 0)), borderColor: '#f472b688', borderDash: [5, 5], tension: 0.3, fill: false, borderWidth: 1.5 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#fff' } } }, scales: { y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#fff' } }, x: { grid: { display: false }, ticks: { color: '#fff' } } } }
+            });
+
+            const shareCtx = document.getElementById('shareChart').getContext('2d');
+            if(shareChart) shareChart.destroy();
+            let dData = [0, 0, 0];
+            if(targetM === 'all') { months.forEach((_, i) => { dData[0] += getY(i, 't'); dData[1] += getY(i, 'f'); dData[2] += getY(i, 'c'); }); }
+            else { const mIdx = parseInt(targetM); dData = [getY(mIdx, 't'), getY(mIdx, 'f'), getY(mIdx, 'c')]; }
+            const total = dData.reduce((a, b) => a + b, 0);
+            shareChart = new Chart(shareCtx, { type: 'doughnut', data: { labels: ['玉掛け', 'フォーク', 'クレーン'], datasets: [{ data: dData, backgroundColor: ['#00a2ff', '#10b981', '#f472b6'], borderWidth: 0 }] }, options: { cutout: '75%', plugins: { legend: { position: 'bottom', labels: { color: '#64748b', font: { size: 10 } } } } }, plugins: [{ id: 'centerText', afterDraw: (chart) => { const { ctx, chartArea: { left, top, width, height } } = chart; ctx.save(); ctx.font = 'bold 1.2rem Montserrat'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(total + '名', left + width / 2, top + height / 2 + 5); ctx.font = '900 0.5rem Noto Sans JP'; ctx.fillStyle = '#64748b'; ctx.fillText('TOTAL', left + width / 2, top + height / 2 - 15); ctx.restore(); } }] });
         }
-    });
 
-    const shareCtx = document.getElementById('shareChart').getContext('2d');
-    if(shareChart) shareChart.destroy();
-    
-    let dData = [0, 0, 0];
-    if(targetM === 'all') { 
-        months.forEach((_, i) => { 
-            dData[0] += getY(i, 't'); 
-            dData[1] += getY(i, 'f'); 
-            dData[2] += getY(i, 'c'); 
-        }); 
-    } else { 
-        const mIdx = parseInt(targetM); 
-        dData = [getY(mIdx, 't'), getY(mIdx, 'f'), getY(mIdx, 'c')]; 
-    }
-
-    const total = dData.reduce((a, b) => a + b, 0);
-    shareChart = new Chart(shareCtx, { 
-        type: 'doughnut', 
-        data: { 
-            labels: ['玉掛け', 'フォーク', 'クレーン'], 
-            datasets: [{ data: dData, backgroundColor: ['#00a2ff', '#10b981', '#f472b6'], borderWidth: 0 }] 
-        }, 
-        options: { 
-            cutout: '75%', 
-            plugins: { 
-                legend: { position: 'bottom', labels: { color: '#64748b', font: { size: 10 } } } 
-            } 
-        }, 
-        plugins: [{ 
-            id: 'centerText', 
-            afterDraw: (chart) => { 
-                const { ctx, chartArea: { left, top, width, height } } = chart; 
-                ctx.save(); ctx.font = 'bold 1.2rem Montserrat'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; 
-                ctx.fillText(total + '名', left + width / 2, top + height / 2 + 5); 
-                ctx.font = '900 0.5rem Noto Sans JP'; ctx.fillStyle = '#64748b'; 
-                ctx.fillText('TOTAL', left + width / 2, top + height / 2 - 15); ctx.restore(); 
-            } 
-        }] 
-    });
-}
         document.getElementById('fiscal-year-select').addEventListener('change', updateDashboard);
         document.getElementById('target-month-select').addEventListener('change', updateDashboard);
         document.getElementById('course-filter').addEventListener('change', updateDashboard);
