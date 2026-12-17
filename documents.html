@@ -188,49 +188,57 @@
             if (!exportData.length) return alert("出力対象にチェックを入れてください");
 
             try {
-                const response = await fetch('template_irai.xlsx'); // テンプレートファイル名
+                // template_irai.xlsx を読み込む
+                const response = await fetch('template_irai.xlsx'); 
                 const workbook = new ExcelJS.Workbook();
                 await workbook.xlsx.load(await response.arrayBuffer());
                 const sheet = workbook.getWorksheet(1);
 
-                // 依頼日（今日）
-                sheet.getCell('G2').value = `依頼日: ${toJpDate(new Date())}`;
+                // --- 1. 依頼日を H2 にセット (和暦) ---
+                sheet.getCell('H2').value = toJpDate(new Date());
 
+                // --- 2. 受講生データを各セルにセット ---
                 exportData.forEach((s, i) => {
-                    const row = 5 + i;
-                    sheet.getCell(`B${row}`).value = s.userName;
-                    sheet.getCell(`C${row}`).value = s.maidenName || "";
-                    sheet.getCell(`D${row}`).value = toJpDate(s.birthDate);
-                    sheet.getCell(`E${row}`).value = s.address;
+                    const row = 5 + i; // 5行目から開始
                     
-                    // 交付年月日（受講最終日を想定：日程の後半を取得）
+                    sheet.getCell(`B${row}`).value = s.userName; // 氏名
+                    sheet.getCell(`C${row}`).value = s.maidenName || ""; // 旧姓・通称
+                    sheet.getCell(`D${row}`).value = toJpDate(s.birthDate); // 生年月日(和暦)
+                    sheet.getCell(`E${row}`).value = s.address; // 住所
+                    
+                    // 交付年月日（日程 12/14-12/16 の後半 "12/16" を取得）
                     const dates = s.courseDate.split(/[～-]/);
-                    const lastDate = dates.length > 1 ? dates[1].trim() : dates[0].trim();
-                    // 日付形式を補完 (12/22 -> 2026/12/22)
-                    const fullDate = lastDate.includes('/') ? `${new Date().getFullYear()}/${lastDate}` : lastDate;
-                    sheet.getCell(`F${row}`).value = toJpDate(fullDate);
+                    const lastDatePart = dates.length > 1 ? dates[1].trim() : dates[0].trim();
+                    const currentYear = new Date().getFullYear();
+                    // 日付形式を yyyy/mm/dd に補完して変換
+                    const fullDateStr = lastDatePart.includes('/') ? `${currentYear}/${lastDatePart}` : lastDatePart;
+                    const finalJpDate = toJpDate(fullDateStr);
 
-                    // 科目略称
+                    sheet.getCell(`F${row}`).value = finalJpDate; // 交付年月日
+
+                    // 科目略称の判定
                     let shortName = "玉掛";
                     if(s.courseName.includes("クレーン")) shortName = "小ク";
                     if(s.courseName.includes("フォーク")) shortName = "フォ";
-                    sheet.getCell(`G${row}`).value = shortName;
-
-                    // 1科目目
-                    sheet.getCell(`H${row}`).value = s.shuryoNo || "S-XXXX"; // 修了証番号
-                    sheet.getCell(`I${row}`).value = toJpDate(fullDate); // 修了年月日
+                    
+                    // 1科目目情報の入力
+                    sheet.getCell(`G${row}`).value = shortName; // 科目
+                    sheet.getCell(`H${row}`).value = s.shuryoNo || "S-XXXX"; // 修了証番号(現在は仮)
+                    sheet.getCell(`I${row}`).value = finalJpDate; // 修了年月日
                 });
 
+                // ダウンロード実行
                 const buffer = await workbook.xlsx.writeBuffer();
                 const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
+                const fileNameDate = document.getElementById('select-date').value.replace(/\//g,'-');
                 a.href = url;
-                a.download = `修了証発行依頼_${document.getElementById('select-date').value.replace(/\//g,'-')}.xlsx`;
+                a.download = `修了証発行依頼_${fileNameDate}.xlsx`;
                 a.click();
             } catch (e) {
                 console.error(e);
-                alert("Excel出力に失敗しました。テンプレートファイル(template_irai.xlsx)がサーバーにあるか確認してください。");
+                alert("Excel出力に失敗しました。template_irai.xlsx が正しく配置されているか確認してください。");
             }
         };
 
