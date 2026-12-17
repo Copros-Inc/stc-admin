@@ -3,96 +3,134 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>STC 管理画面 | 書類作成管理</title>
-    <!-- Tailwind & FontAwesome -->
+    <title>書類作成管理 | STC 管理画面</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    
-    <!-- ★共通パーツの読み込み -->
     <link rel="stylesheet" href="css/common.css">
     <script src="js/common.js"></script>
+    <!-- Excel生成ライブラリ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 
     <style>
-        /* 書類管理ページ専用の追加デザイン */
-        .doc-card {
-            background: rgba(15, 23, 42, 0.6);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(56, 189, 248, 0.1);
-            border-radius: 24px;
-            padding: 40px;
-            transition: 0.3s;
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
+        .filter-panel { background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 24px; padding: 30px; margin-bottom: 30px; }
+        .doc-btn { 
+            background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.2); 
+            color: #38bdf8; padding: 15px; border-radius: 16px; font-weight: 900; font-size: 0.75rem;
+            transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 8px;
         }
-        .doc-card:hover {
-            border-color: #00a2ff;
-            transform: translateY(-5px);
-            background: rgba(15, 23, 42, 0.8);
-        }
-        .coming-soon-badge {
-            position: absolute;
-            top: 15px;
-            right: -30px;
-            background: #ef4444;
-            color: white;
-            padding: 5px 40px;
-            font-size: 10px;
-            font-weight: 900;
-            transform: rotate(45deg);
-            box-shadow: 0 5px 15px rgba(239, 68, 68, 0.3);
-            text-transform: uppercase;
-        }
+        .doc-btn:hover { background: #00a2ff; color: #0f172a; transform: translateY(-3px); }
+        .doc-btn i { font-size: 1.5rem; }
+        
+        .student-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .student-table th { background: rgba(255,255,255,0.05); color: #64748b; font-size: 10px; padding: 12px; text-transform: uppercase; text-align: left; }
+        .student-table td { border-bottom: 1px solid rgba(255,255,255,0.05); padding: 12px; color: #f1f5f9; font-size: 13px; font-weight: bold; }
     </style>
 </head>
 <body>
-    <!-- サイドバーは common.js が自動で挿入します -->
-
     <div class="main-content">
-        <!-- 共通スタイルの水色タイトル -->
         <h1 class="admin-page-title">Documents</h1>
-        <p class="admin-page-subtitle">修了証・領収書等の発行および管理</p>
+        <p class="admin-page-subtitle">講習回別の書類一括生成</p>
 
-        <!-- 機能カード一覧 -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            
-            <!-- 修了証発行 -->
-            <div class="doc-card group">
-                <span class="coming-soon-badge">Coming Soon</span>
-                <i class="fas fa-certificate text-5xl text-sky-400 mb-6 opacity-40 group-hover:opacity-100 transition"></i>
-                <h3 class="text-xl font-[900] italic mb-4">修了証の発行</h3>
-                <p class="text-xs text-slate-500 font-bold leading-relaxed">受講者データを元に、修了証PDFを自動生成・印刷します。</p>
+        <!-- 1. 講習選択パネル -->
+        <div class="filter-panel">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div>
+                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 1: Select Course</label>
+                    <select id="select-course" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                        <option value="">-- 講習を選択 --</option>
+                        <option value="玉掛け">玉掛け技能講習</option>
+                        <option value="クレーン">小型移動式クレーン</option>
+                        <option value="フォーク">フォークリフト運転</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 2: Target Date</label>
+                    <input type="text" id="input-date" placeholder="例: 12/14-12/16" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                </div>
+                <div class="flex items-end">
+                    <button onclick="loadStudents()" class="w-full bg-sky-600 hover:bg-sky-500 text-white font-black py-3 rounded-xl transition italic uppercase shadow-lg shadow-sky-600/20">
+                        <i class="fas fa-search mr-2"></i>名簿を抽出
+                    </button>
+                </div>
             </div>
-
-            <!-- 領収書発行 -->
-            <div class="doc-card group">
-                <span class="coming-soon-badge">Coming Soon</span>
-                <i class="fas fa-receipt text-5xl text-sky-400 mb-6 opacity-40 group-hover:opacity-100 transition"></i>
-                <h3 class="text-xl font-[900] italic mb-4">領収書の発行</h3>
-                <p class="text-xs text-slate-500 font-bold leading-relaxed">入金情報を確認し、宛名入りの領収書を発行します。</p>
-            </div>
-
-            <!-- 請求書作成 -->
-            <div class="doc-card group">
-                <span class="coming-soon-badge">Coming Soon</span>
-                <i class="fas fa-file-invoice-dollar text-5xl text-sky-400 mb-6 opacity-40 group-hover:opacity-100 transition"></i>
-                <h3 class="text-xl font-[900] italic mb-4">請求書の作成</h3>
-                <p class="text-xs text-slate-500 font-bold leading-relaxed">企業様向けの講習費請求書を作成・管理します。</p>
-            </div>
-
         </div>
 
-        <!-- 開発メモ -->
-        <div class="mt-20 p-8 rounded-3xl bg-white/5 border border-white/5 text-left">
-            <h4 class="text-accent-blue font-black italic text-sm mb-4 uppercase tracking-widest"><i class="fas fa-info-circle mr-2"></i>Development Note</h4>
-            <p class="text-xs text-slate-500 leading-loose">
-                このページでは、来月の改善目標である「手書き作業のゼロ化」を実現するための書類自動排出機能を実装予定です。<br>
-                Firebaseに蓄積された申込データから、各書類のフォーマットに合わせたPDFを一括生成する仕組みを構築します。
-            </p>
+        <!-- 2. 書類出力アクション -->
+        <div id="action-area" class="hidden">
+            <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-8">
+                <button class="doc-btn" onclick="exportExcel('shuryo_irai')"><i class="fas fa-file-export"></i>修了証発行依頼</button>
+                <button class="doc-btn" onclick="exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
+                <button class="doc-btn" onclick="exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
+                <button class="doc-btn" onclick="exportExcel('karte')"><i class="fas fa-user-medical"></i>顧客カルテ</button>
+                <button class="doc-btn" onclick="exportExcel('seiseki')"><i class="fas fa-poll"></i>出席簿(成績表)</button>
+                <button class="doc-btn" onclick="exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
+                <button class="doc-btn" onclick="exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
+            </div>
+
+            <!-- 受講生一覧プレビュー -->
+            <div class="admin-card">
+                <h3 class="text-sky-400 font-black italic text-sm mb-4 uppercase"><i class="fas fa-users mr-2"></i>Target Students</h3>
+                <table class="student-table">
+                    <thead>
+                        <tr>
+                            <th>No.</th>
+                            <th>氏名</th>
+                            <th>会社名</th>
+                            <th>生年月日</th>
+                            <th>免除区分</th>
+                        </tr>
+                    </thead>
+                    <tbody id="student-list"></tbody>
+                </table>
+            </div>
         </div>
     </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // ※Firebase設定はreservations.htmlと同じものを使用してください
+        const firebaseConfig = { /* ...既存の設定... */ };
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        let targetStudents = [];
+
+        window.loadStudents = async () => {
+            const course = document.getElementById('select-course').value;
+            const date = document.getElementById('input-date').value;
+            
+            if(!course || !date) return alert("講習と日程を選択してください");
+
+            const q = query(collection(db, "reservations"), 
+                where("courseName", ">=", course),
+                where("courseDate", "==", date),
+                where("status", "==", "accepted")
+            );
+
+            const snap = await getDocs(q);
+            targetStudents = snap.docs.map(d => d.data());
+
+            // テーブル表示
+            const list = document.getElementById('student-list');
+            list.innerHTML = targetStudents.map((s, i) => `
+                <tr>
+                    <td class="text-sky-500 font-mono">${i+1}</td>
+                    <td>${s.userName}</td>
+                    <td>${s.company || '-'}</td>
+                    <td>${s.birthDate || '-'}</td>
+                    <td>${s.exType || '-'}</td>
+                </tr>
+            `).join('');
+            
+            document.getElementById('action-area').classList.remove('hidden');
+        };
+
+        window.exportExcel = async (type) => {
+            alert(type + " のExcel出力を開始します（番地設定待ち）");
+            // ここに各ExcelJSの書き込みロジックを実装していきます
+        };
+    </script>
 </body>
 </html>
