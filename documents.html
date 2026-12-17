@@ -6,26 +6,26 @@
     <title>書類作成管理 | STC 管理画面</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    
-    <!-- ★共通パーツの読み込み -->
     <link rel="stylesheet" href="css/common.css">
     <script src="js/common.js"></script>
-    <!-- Excel生成ライブラリ -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 
     <style>
-        .filter-panel { background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 24px; padding: 30px; margin-bottom: 30px; }
+        .filter-panel { background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 24px; padding: 30px; margin-bottom: 20px; }
         .doc-btn { 
-            background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.2); 
-            color: #38bdf8; padding: 15px; border-radius: 16px; font-weight: 900; font-size: 0.75rem;
-            transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+            background: rgba(56, 189, 248, 0.05); border: 1px solid rgba(56, 189, 248, 0.1); 
+            color: #38bdf8; padding: 12px; border-radius: 12px; font-weight: 900; font-size: 0.65rem;
+            transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1;
         }
-        .doc-btn:hover { background: #00a2ff; color: #0f172a; transform: translateY(-3px); }
-        .doc-btn i { font-size: 1.5rem; }
+        .doc-btn:hover { background: #00a2ff; color: #0f172a; transform: translateY(-2px); border-color: #00a2ff; }
+        .doc-btn i { font-size: 1.2rem; }
         
-        .student-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .student-table { width: 100%; border-collapse: collapse; }
         .student-table th { background: rgba(255,255,255,0.05); color: #64748b; font-size: 10px; padding: 12px; text-transform: uppercase; text-align: left; }
-        .student-table td { border-bottom: 1px solid rgba(255,255,255,0.05); padding: 12px; color: #f1f5f9; font-size: 13px; font-weight: bold; }
+        .student-table td { border-bottom: 1px solid rgba(255,255,255,0.05); padding: 10px 12px; color: #f1f5f9; font-size: 12px; font-weight: bold; }
+        
+        /* チェックボックスのカスタムスタイル */
+        input[type="checkbox"] { width: 16px; height: 16px; accent-color: #00a2ff; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -33,12 +33,12 @@
         <h1 class="admin-page-title">Documents</h1>
         <p class="admin-page-subtitle">講習回別の書類一括生成</p>
 
-        <!-- 1. 講習・日程選択パネル -->
+        <!-- 1. 選択パネル -->
         <div class="filter-panel">
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
-                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 1: Select Course</label>
-                    <select id="select-course" onchange="window.loadTargetDates()" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 1: Course</label>
+                    <select id="select-course" onchange="window.loadTargetDates()" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white outline-none focus:border-sky-500">
                         <option value="">-- 講習を選択 --</option>
                         <option value="玉掛け">玉掛け技能講習</option>
                         <option value="クレーン">小型移動式クレーン</option>
@@ -46,9 +46,9 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 2: Target Date</label>
-                    <select id="select-date" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
-                        <option value="">-- 講習を先に選んでください --</option>
+                    <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 2: Date</label>
+                    <select id="select-date" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white outline-none focus:border-sky-500">
+                        <option value="">-- 講習を先に選択 --</option>
                     </select>
                 </div>
                 <div class="flex items-end">
@@ -59,39 +59,41 @@
             </div>
         </div>
 
-        <!-- 2. 書類出力アクションエリア -->
-        <div id="action-area" class="hidden">
-            <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-8">
-                <button class="doc-btn" onclick="window.exportExcel('shuryo_irai')"><i class="fas fa-file-export"></i>修了証発行依頼</button>
-                <button class="doc-btn" onclick="window.exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
-                <button class="doc-btn" onclick="window.exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
-                <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-user-medical"></i>顧客カルテ</button>
-                <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-poll"></i>出席簿(成績表)</button>
-                <button class="doc-btn" onclick="window.exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
-                <button class="doc-btn" onclick="window.exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
-            </div>
+        <!-- 2. アクションボタン（常時表示） -->
+        <div class="flex flex-wrap gap-3 mb-6">
+            <button class="doc-btn" onclick="window.exportShuryoIrai()"><i class="fas fa-file-export"></i>修了証発行依頼</button>
+            <button class="doc-btn" onclick="window.exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
+            <button class="doc-btn" onclick="window.exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
+            <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-id-card"></i>顧客カルテ</button>
+            <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-chart-bar"></i>出席簿(成績)</button>
+            <button class="doc-btn" onclick="window.exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
+            <button class="doc-btn" onclick="window.exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
+        </div>
 
-            <!-- 受講生一覧プレビュー -->
-            <div class="admin-card">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-sky-400 font-black italic text-sm uppercase"><i class="fas fa-users mr-2"></i>Target Students</h3>
-                    <div id="student-count" class="text-[10px] font-bold text-slate-500 italic bg-white/5 px-3 py-1 rounded-full">0 members</div>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="student-table">
-                        <thead>
-                            <tr>
-                                <th>No.</th>
-                                <th>氏名</th>
-                                <th>会社名</th>
-                                <th>生年月日</th>
-                                <th>免除区分</th>
-                                <th>受付番号</th>
-                            </tr>
-                        </thead>
-                        <tbody id="student-list"></tbody>
-                    </table>
-                </div>
+        <!-- 3. 受講生一覧 -->
+        <div class="admin-card !p-0 overflow-hidden">
+            <div class="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
+                <h3 class="text-sky-400 font-black italic text-xs uppercase"><i class="fas fa-users mr-2"></i>Target Students</h3>
+                <label class="text-[10px] text-slate-400 font-bold flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="check-all" checked onchange="window.toggleAll(this)"> 全選択/解除
+                </label>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="student-table">
+                    <thead>
+                        <tr>
+                            <th class="w-10">出</th>
+                            <th>No.</th>
+                            <th>氏名</th>
+                            <th>会社名</th>
+                            <th>生年月日</th>
+                            <th>受付番号</th>
+                        </tr>
+                    </thead>
+                    <tbody id="student-list">
+                        <tr><td colspan="6" class="text-center py-20 text-slate-500 italic">講習と日程を選択して「名簿を抽出」してください</td></tr>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
@@ -117,77 +119,122 @@
         let allReservations = [];
         let targetStudents = [];
 
-        // 匿名認証とデータ監視
         signInAnonymously(auth).then(() => {
             onSnapshot(collection(db, "reservations"), (snap) => {
                 allReservations = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                console.log("Data loaded:", allReservations.length);
             });
         });
 
-        // 日程プルダウンの動的生成
-        window.loadTargetDates = () => {
-            const course = document.getElementById('select-course').value;
-            const dateSelect = document.getElementById('select-date');
-            
-            if (!course) {
-                dateSelect.innerHTML = '<option value="">-- 講習を先に選んでください --</option>';
-                return;
-            }
-
-            const dates = allReservations
-                .filter(r => r.courseName && r.courseName.includes(course))
-                .map(r => r.courseDate)
-                .filter((v, i, a) => v && a.indexOf(v) === i)
-                .sort((a, b) => b.localeCompare(a)); // 新しい日付順
-
-            if (dates.length === 0) {
-                dateSelect.innerHTML = '<option value="">予約データがありません</option>';
-            } else {
-                dateSelect.innerHTML = '<option value="">-- 日程を選択 --</option>' + 
-                    dates.map(d => `<option value="${d}">${d}</option>`).join('');
-            }
+        // 和暦変換関数
+        const toJpDate = (dateStr) => {
+            if (!dateStr) return "";
+            const date = new Date(dateStr);
+            if (isNaN(date)) return dateStr;
+            const y = date.getFullYear();
+            const m = date.getMonth() + 1;
+            const d = date.getDate();
+            let g = ""; let jy = 0;
+            if (y >= 2019) { g = "令和"; jy = y - 2018; }
+            else if (y >= 1989) { g = "平成"; jy = y - 1988; }
+            else if (y >= 1926) { g = "昭和"; jy = y - 1925; }
+            return `${g}${jy === 1 ? '元' : jy}年${m}月${d}日`;
         };
 
-        // 名簿の抽出表示
+        window.loadTargetDates = () => {
+            const course = document.getElementById('select-course').value;
+            const dates = allReservations
+                .filter(r => r.courseName?.includes(course) && r.mode === 'full')
+                .map(r => r.courseDate)
+                .filter((v, i, a) => v && a.indexOf(v) === i)
+                .sort((a, b) => b.localeCompare(a));
+            const select = document.getElementById('select-date');
+            select.innerHTML = dates.length ? '<option value="">-- 日程を選択 --</option>' + dates.map(d => `<option value="${d}">${d}</option>`).join('') : '<option value="">予約なし</option>';
+        };
+
         window.loadStudents = () => {
             const course = document.getElementById('select-course').value;
             const date = document.getElementById('select-date').value;
-            
             if(!course || !date) return alert("講習と日程を選択してください");
 
-            targetStudents = allReservations.filter(r => 
-                r.courseName && r.courseName.includes(course) && 
-                r.courseDate === date &&
-                r.status === 'accepted'
-            );
-
-            const list = document.getElementById('student-list');
-            document.getElementById('student-count').innerText = `${targetStudents.length} members`;
-
-            if (targetStudents.length === 0) {
-                list.innerHTML = '<tr><td colspan="6" class="text-center py-10 text-slate-500 italic">該当する受講生（受付確定済）が見つかりません</td></tr>';
-            } else {
-                list.innerHTML = targetStudents.map((s, i) => `
-                    <tr>
-                        <td class="text-sky-500 font-mono">${i+1}</td>
-                        <td>${s.userName}</td>
-                        <td>${s.company || '-'}</td>
-                        <td>${s.birthDate || '-'}</td>
-                        <td>${s.exType || '-'}</td>
-                        <td class="text-[10px] font-mono opacity-50">${s.regNo || '-'}</td>
-                    </tr>
-                `).join('');
-            }
+            // 本申込(full)かつ確定(accepted)のみ、かつ重複排除
+            const uniqueMap = new Map();
+            allReservations.filter(r => 
+                r.courseName?.includes(course) && r.courseDate === date && 
+                r.status === 'accepted' && r.mode === 'full'
+            ).forEach(r => uniqueMap.set(r.email + r.userName, r));
             
-            document.getElementById('action-area').classList.remove('hidden');
+            targetStudents = Array.from(uniqueMap.values());
+            const list = document.getElementById('student-list');
+            list.innerHTML = targetStudents.map((s, i) => `
+                <tr>
+                    <td><input type="checkbox" class="student-check" data-id="${i}" checked></td>
+                    <td class="text-sky-500 font-mono">${i+1}</td>
+                    <td>${s.userName}</td>
+                    <td>${s.company || '-'}</td>
+                    <td>${s.birthDate || '-'}</td>
+                    <td class="text-[10px] font-mono opacity-50">${s.regNo || '-'}</td>
+                </tr>
+            `).join('') || '<tr><td colspan="6" class="text-center py-20 text-slate-500 italic">該当者がいません</td></tr>';
         };
 
-        // Excel出力（スタブ）
-        window.exportExcel = async (type) => {
-            if(targetStudents.length === 0) return alert("受講生が選択されていません");
-            alert(`${type} の生成準備ができました。対象: ${targetStudents.length}名\nExcelの書き込み番地を設定してください。`);
+        window.toggleAll = (el) => {
+            document.querySelectorAll('.student-check').forEach(cb => cb.checked = el.checked);
         };
+
+        // ★ 修了証発行依頼 Excel出力
+        window.exportShuryoIrai = async () => {
+            const checkedIndices = Array.from(document.querySelectorAll('.student-check:checked')).map(cb => parseInt(cb.dataset.id));
+            const exportData = checkedIndices.map(idx => targetStudents[idx]);
+            if (!exportData.length) return alert("出力対象にチェックを入れてください");
+
+            try {
+                const response = await fetch('template_irai.xlsx'); // テンプレートファイル名
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(await response.arrayBuffer());
+                const sheet = workbook.getWorksheet(1);
+
+                // 依頼日（今日）
+                sheet.getCell('G2').value = `依頼日: ${toJpDate(new Date())}`;
+
+                exportData.forEach((s, i) => {
+                    const row = 5 + i;
+                    sheet.getCell(`B${row}`).value = s.userName;
+                    sheet.getCell(`C${row}`).value = s.maidenName || "";
+                    sheet.getCell(`D${row}`).value = toJpDate(s.birthDate);
+                    sheet.getCell(`E${row}`).value = s.address;
+                    
+                    // 交付年月日（受講最終日を想定：日程の後半を取得）
+                    const dates = s.courseDate.split(/[～-]/);
+                    const lastDate = dates.length > 1 ? dates[1].trim() : dates[0].trim();
+                    // 日付形式を補完 (12/22 -> 2026/12/22)
+                    const fullDate = lastDate.includes('/') ? `${new Date().getFullYear()}/${lastDate}` : lastDate;
+                    sheet.getCell(`F${row}`).value = toJpDate(fullDate);
+
+                    // 科目略称
+                    let shortName = "玉掛";
+                    if(s.courseName.includes("クレーン")) shortName = "小ク";
+                    if(s.courseName.includes("フォーク")) shortName = "フォ";
+                    sheet.getCell(`G${row}`).value = shortName;
+
+                    // 1科目目
+                    sheet.getCell(`H${row}`).value = s.shuryoNo || "S-XXXX"; // 修了証番号
+                    sheet.getCell(`I${row}`).value = toJpDate(fullDate); // 修了年月日
+                });
+
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `修了証発行依頼_${document.getElementById('select-date').value.replace(/\//g,'-')}.xlsx`;
+                a.click();
+            } catch (e) {
+                console.error(e);
+                alert("Excel出力に失敗しました。テンプレートファイル(template_irai.xlsx)がサーバーにあるか確認してください。");
+            }
+        };
+
+        window.exportExcel = (type) => alert(`${type} の出力ロジックを順次実装します。`);
     </script>
 </body>
 </html>
