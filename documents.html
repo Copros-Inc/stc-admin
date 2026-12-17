@@ -6,6 +6,8 @@
     <title>書類作成管理 | STC 管理画面</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- ★共通パーツの読み込み -->
     <link rel="stylesheet" href="css/common.css">
     <script src="js/common.js"></script>
     <!-- Excel生成ライブラリ -->
@@ -16,7 +18,7 @@
         .doc-btn { 
             background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.2); 
             color: #38bdf8; padding: 15px; border-radius: 16px; font-weight: 900; font-size: 0.75rem;
-            transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 8px;
+            transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
         }
         .doc-btn:hover { background: #00a2ff; color: #0f172a; transform: translateY(-3px); }
         .doc-btn i { font-size: 1.5rem; }
@@ -31,12 +33,12 @@
         <h1 class="admin-page-title">Documents</h1>
         <p class="admin-page-subtitle">講習回別の書類一括生成</p>
 
-        <!-- 1. 講習選択パネル -->
+        <!-- 1. 講習・日程選択パネル -->
         <div class="filter-panel">
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
                     <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 1: Select Course</label>
-                    <select id="select-course" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                    <select id="select-course" onchange="window.loadTargetDates()" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
                         <option value="">-- 講習を選択 --</option>
                         <option value="玉掛け">玉掛け技能講習</option>
                         <option value="クレーン">小型移動式クレーン</option>
@@ -45,91 +47,146 @@
                 </div>
                 <div>
                     <label class="block text-[10px] font-black text-sky-400 uppercase mb-2 ml-1 italic">Step 2: Target Date</label>
-                    <input type="text" id="input-date" placeholder="例: 12/14-12/16" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                    <select id="select-date" class="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 font-bold text-white focus:border-sky-500 outline-none">
+                        <option value="">-- 講習を先に選んでください --</option>
+                    </select>
                 </div>
                 <div class="flex items-end">
-                    <button onclick="loadStudents()" class="w-full bg-sky-600 hover:bg-sky-500 text-white font-black py-3 rounded-xl transition italic uppercase shadow-lg shadow-sky-600/20">
+                    <button onclick="window.loadStudents()" class="w-full bg-sky-600 hover:bg-sky-500 text-white font-black py-3 rounded-xl transition italic uppercase shadow-lg shadow-sky-600/20">
                         <i class="fas fa-search mr-2"></i>名簿を抽出
                     </button>
                 </div>
             </div>
         </div>
 
-        <!-- 2. 書類出力アクション -->
+        <!-- 2. 書類出力アクションエリア -->
         <div id="action-area" class="hidden">
             <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-8">
-                <button class="doc-btn" onclick="exportExcel('shuryo_irai')"><i class="fas fa-file-export"></i>修了証発行依頼</button>
-                <button class="doc-btn" onclick="exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
-                <button class="doc-btn" onclick="exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
-                <button class="doc-btn" onclick="exportExcel('karte')"><i class="fas fa-user-medical"></i>顧客カルテ</button>
-                <button class="doc-btn" onclick="exportExcel('seiseki')"><i class="fas fa-poll"></i>出席簿(成績表)</button>
-                <button class="doc-btn" onclick="exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
-                <button class="doc-btn" onclick="exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
+                <button class="doc-btn" onclick="window.exportExcel('shuryo_irai')"><i class="fas fa-file-export"></i>修了証発行依頼</button>
+                <button class="doc-btn" onclick="window.exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
+                <button class="doc-btn" onclick="window.exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
+                <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-user-medical"></i>顧客カルテ</button>
+                <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-poll"></i>出席簿(成績表)</button>
+                <button class="doc-btn" onclick="window.exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
+                <button class="doc-btn" onclick="window.exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
             </div>
 
             <!-- 受講生一覧プレビュー -->
             <div class="admin-card">
-                <h3 class="text-sky-400 font-black italic text-sm mb-4 uppercase"><i class="fas fa-users mr-2"></i>Target Students</h3>
-                <table class="student-table">
-                    <thead>
-                        <tr>
-                            <th>No.</th>
-                            <th>氏名</th>
-                            <th>会社名</th>
-                            <th>生年月日</th>
-                            <th>免除区分</th>
-                        </tr>
-                    </thead>
-                    <tbody id="student-list"></tbody>
-                </table>
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sky-400 font-black italic text-sm uppercase"><i class="fas fa-users mr-2"></i>Target Students</h3>
+                    <div id="student-count" class="text-[10px] font-bold text-slate-500 italic bg-white/5 px-3 py-1 rounded-full">0 members</div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="student-table">
+                        <thead>
+                            <tr>
+                                <th>No.</th>
+                                <th>氏名</th>
+                                <th>会社名</th>
+                                <th>生年月日</th>
+                                <th>免除区分</th>
+                                <th>受付番号</th>
+                            </tr>
+                        </thead>
+                        <tbody id="student-list"></tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getFirestore, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-        // ※Firebase設定はreservations.htmlと同じものを使用してください
-        const firebaseConfig = { /* ...既存の設定... */ };
+        const firebaseConfig = { 
+            apiKey: "AIzaSyCrRf1MMCkR_dTIT4mpz2MWdNPJZt3GpYw", 
+            authDomain: "stc-hp.firebaseapp.com", 
+            projectId: "stc-hp", 
+            storageBucket: "stc-hp.firebasestorage.app", 
+            messagingSenderId: "795332931918", 
+            appId: "1:795332931918:web:dee7ea9d9fbe0ab0942e1f" 
+        };
+
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
+        const auth = getAuth(app);
 
+        let allReservations = [];
         let targetStudents = [];
 
-        window.loadStudents = async () => {
+        // 匿名認証とデータ監視
+        signInAnonymously(auth).then(() => {
+            onSnapshot(collection(db, "reservations"), (snap) => {
+                allReservations = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                console.log("Data loaded:", allReservations.length);
+            });
+        });
+
+        // 日程プルダウンの動的生成
+        window.loadTargetDates = () => {
             const course = document.getElementById('select-course').value;
-            const date = document.getElementById('input-date').value;
+            const dateSelect = document.getElementById('select-date');
+            
+            if (!course) {
+                dateSelect.innerHTML = '<option value="">-- 講習を先に選んでください --</option>';
+                return;
+            }
+
+            const dates = allReservations
+                .filter(r => r.courseName && r.courseName.includes(course))
+                .map(r => r.courseDate)
+                .filter((v, i, a) => v && a.indexOf(v) === i)
+                .sort((a, b) => b.localeCompare(a)); // 新しい日付順
+
+            if (dates.length === 0) {
+                dateSelect.innerHTML = '<option value="">予約データがありません</option>';
+            } else {
+                dateSelect.innerHTML = '<option value="">-- 日程を選択 --</option>' + 
+                    dates.map(d => `<option value="${d}">${d}</option>`).join('');
+            }
+        };
+
+        // 名簿の抽出表示
+        window.loadStudents = () => {
+            const course = document.getElementById('select-course').value;
+            const date = document.getElementById('select-date').value;
             
             if(!course || !date) return alert("講習と日程を選択してください");
 
-            const q = query(collection(db, "reservations"), 
-                where("courseName", ">=", course),
-                where("courseDate", "==", date),
-                where("status", "==", "accepted")
+            targetStudents = allReservations.filter(r => 
+                r.courseName && r.courseName.includes(course) && 
+                r.courseDate === date &&
+                r.status === 'accepted'
             );
 
-            const snap = await getDocs(q);
-            targetStudents = snap.docs.map(d => d.data());
-
-            // テーブル表示
             const list = document.getElementById('student-list');
-            list.innerHTML = targetStudents.map((s, i) => `
-                <tr>
-                    <td class="text-sky-500 font-mono">${i+1}</td>
-                    <td>${s.userName}</td>
-                    <td>${s.company || '-'}</td>
-                    <td>${s.birthDate || '-'}</td>
-                    <td>${s.exType || '-'}</td>
-                </tr>
-            `).join('');
+            document.getElementById('student-count').innerText = `${targetStudents.length} members`;
+
+            if (targetStudents.length === 0) {
+                list.innerHTML = '<tr><td colspan="6" class="text-center py-10 text-slate-500 italic">該当する受講生（受付確定済）が見つかりません</td></tr>';
+            } else {
+                list.innerHTML = targetStudents.map((s, i) => `
+                    <tr>
+                        <td class="text-sky-500 font-mono">${i+1}</td>
+                        <td>${s.userName}</td>
+                        <td>${s.company || '-'}</td>
+                        <td>${s.birthDate || '-'}</td>
+                        <td>${s.exType || '-'}</td>
+                        <td class="text-[10px] font-mono opacity-50">${s.regNo || '-'}</td>
+                    </tr>
+                `).join('');
+            }
             
             document.getElementById('action-area').classList.remove('hidden');
         };
 
+        // Excel出力（スタブ）
         window.exportExcel = async (type) => {
-            alert(type + " のExcel出力を開始します（番地設定待ち）");
-            // ここに各ExcelJSの書き込みロジックを実装していきます
+            if(targetStudents.length === 0) return alert("受講生が選択されていません");
+            alert(`${type} の生成準備ができました。対象: ${targetStudents.length}名\nExcelの書き込み番地を設定してください。`);
         };
     </script>
 </body>
