@@ -276,14 +276,16 @@ document.getElementById('btn-crop-v-save').onclick = async () => {
             });
         });
 
-        function updateDashboard() {
-            const today = new Date().toLocaleDateString();
-            document.getElementById('stat-today').innerText = reservations.filter(r => r.createdAt?.toDate().toLocaleDateString() === today).length;
-            const unread = reservations.filter(r => !r.mailStatus).length;
-            document.getElementById('stat-new').innerText = unread;
-            document.getElementById('stat-wait').innerText = reservations.filter(r => r.status === 'waiting').length;
-            document.getElementById('stat-total').innerText = reservations.length;
-        }
+function updateDashboard() {
+    const today = new Date().toLocaleDateString();
+    document.getElementById('stat-today').innerText = reservations.filter(r => r.createdAt?.toDate().toLocaleDateString() === today).length;
+    
+    const unread = reservations.filter(r => !r.regNo && r.status !== 'revoked').length;
+    document.getElementById('stat-new').innerText = unread;
+    
+    document.getElementById('stat-wait').innerText = reservations.filter(r => r.status === 'waiting').length;
+    document.getElementById('stat-total').innerText = reservations.length;
+}
 
         window.sortTable = (key) => {
             if (currentSort.key === key) currentSort.order = currentSort.order === 'asc' ? 'desc' : 'asc';
