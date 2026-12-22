@@ -1315,12 +1315,20 @@ const dates = cDate.split(/[～\-]/);
 if (dates.length >= 2) {
     // ★ 現在年を自動取得
     const currentYear = new Date().getFullYear();
+    const currentMonth = new Date().getMonth() + 1; // 今の月 (12月)
     
     const parseDate = (dateStr) => {
         const trimmed = dateStr.trim();
         if (/^\d{1,2}\/\d{1,2}$/.test(trimmed)) {
-            // 月/日 形式 → 現在年を追加
-            return new Date(`${currentYear}/${trimmed}`);
+            const parts = trimmed.split('/');
+            const targetMonth = parseInt(parts[0]);
+            let targetYear = currentYear;
+            
+            // ★重要：今の月(12月)より小さい月(1月)が指定されたら「来年」と判断する
+            if (targetMonth < currentMonth) {
+                targetYear++;
+            }
+            return new Date(`${targetYear}/${trimmed}`);
         } else {
             return new Date(trimmed);
         }
