@@ -1038,7 +1038,7 @@ window.saveNewReservation = async () => {
             let gengo = ""; let jpYear = 0;
         if (year >= 2019) { 
             gengo = "R"; 
-            jpYear = (date >= new Date(2027, 0, 1)) ? (year - 2018 + 1) : (year - 2018);
+            jpYear = year - 2018; 
         }
             else if (year >= 1989) { gengo = "H"; jpYear = year - 1988; }
             else if (year >= 1926) { gengo = "S"; jpYear = year - 1925; }
@@ -1257,10 +1257,9 @@ const toJapaneseDate = (dateStr) => {
     let jpYear = 0;
     
     // 令和は2019年から。2026年をR9とするための計算
-            if (year >= 2019) { 
+        if (year >= 2019) { 
             gengo = "R"; 
-            // 2027年1月1日を基準に、それより前ならR8、後ならR9とする
-            jpYear = (date >= new Date(2027, 0, 1)) ? (year - 2018 + 1) : (year - 2018);
+            jpYear = year - 2018; 
         }
     else if (year >= 1989) { gengo = "H"; jpYear = year - 1988; }
     else if (year >= 1926) { gengo = "S"; jpYear = year - 1925; }
