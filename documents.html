@@ -158,14 +158,22 @@
             const date = document.getElementById('select-date').value;
             if(!course || !date) return alert("講習と日程を選択してください");
 
-            // 本申込(full)かつ確定(accepted)のみ、かつ重複排除
             const uniqueMap = new Map();
             allReservations.filter(r => 
                 r.courseName?.includes(course) && r.courseDate === date && 
                 r.status === 'accepted' && r.mode === 'full'
             ).forEach(r => uniqueMap.set(r.email + r.userName, r));
             
-            targetStudents = Array.from(uniqueMap.values());
+            // ★ 受付番号の末尾で並べ替え
+            targetStudents = Array.from(uniqueMap.values()).sort((a, b) => {
+                const getNum = (regNo) => {
+                    if (!regNo) return 999;
+                    const parts = regNo.split('-');
+                    return parseInt(parts[parts.length - 1]) || 999;
+                };
+                return getNum(a.regNo) - getNum(b.regNo);
+            });
+
             const list = document.getElementById('student-list');
 
             if (targetStudents.length === 0) {
