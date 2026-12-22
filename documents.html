@@ -151,6 +151,7 @@
             select.innerHTML = dates.length ? '<option value="">-- 日程を選択 --</option>' + dates.map(d => `<option value="${d}">${d}</option>`).join('') : '<option value="">予約なし</option>';
         };
 
+        // --- 修正版: 名簿の抽出表示（修了証番号の入力欄を追加） ---
         window.loadStudents = () => {
             const course = document.getElementById('select-course').value;
             const date = document.getElementById('select-date').value;
@@ -165,84 +166,100 @@
             
             targetStudents = Array.from(uniqueMap.values());
             const list = document.getElementById('student-list');
-            list.innerHTML = targetStudents.map((s, i) => `
-                <tr>
-                    <td><input type="checkbox" class="student-check" data-id="${i}" checked></td>
-                    <td class="text-sky-500 font-mono">${i+1}</td>
-                    <td>${s.userName}</td>
-                    <td>${s.company || '-'}</td>
-                    <td>${s.birthDate || '-'}</td>
-                    <td class="text-[10px] font-mono opacity-50">${s.regNo || '-'}</td>
-                </tr>
-            `).join('') || '<tr><td colspan="6" class="text-center py-20 text-slate-500 italic">該当者がいません</td></tr>';
+
+            if (targetStudents.length === 0) {
+                list.innerHTML = '<tr><td colspan="7" class="text-center py-20 text-slate-500 italic">該当者がいません</td></tr>';
+            } else {
+                list.innerHTML = targetStudents.map((s, i) => `
+                    <tr>
+                        <td><input type="checkbox" class="student-check" data-id="${i}" checked></td>
+                        <td class="text-sky-500 font-mono">${i+1}</td>
+                        <td>${s.userName}</td>
+                        <td class="w-48">
+                            <input type="text" 
+                                value="${s.shuryoNo || 'S-'}" 
+                                onchange="window.updateShuryoNo('${s.id}', this.value)"
+                                class="bg-slate-800 border border-white/10 rounded px-2 py-1 text-sky-400 font-mono text-[11px] w-full focus:border-sky-500 outline-none"
+                                placeholder="番号入力"
+                            >
+                        </td>
+                        <td>${s.company || '-'}</td>
+                        <td>${s.birthDate || '-'}</td>
+                        <td class="text-[10px] font-mono opacity-50">${s.regNo || '-'}</td>
+                    </tr>
+                `).join('');
+            }
+            document.getElementById('action-area').classList.remove('hidden');
+        };
+
+        // --- 修了証番号のリアルタイム保存 ---
+        import { doc, updateDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        window.updateShuryoNo = async (docId, newVal) => {
+            try {
+                await updateDoc(doc(db, "reservations", docId), { shuryoNo: newVal });
+                console.log("Saved ShuryoNo:", newVal);
+            } catch (e) { alert("保存失敗: " + e.message); }
         };
 
         window.toggleAll = (el) => {
             document.querySelectorAll('.student-check').forEach(cb => cb.checked = el.checked);
         };
 
-        // ★ 修了証発行依頼 Excel出力
+        // ★ 修了証発行依頼 Excel出力（最新版：H2に依頼日、番号を反映）
         window.exportShuryoIrai = async () => {
             const checkedIndices = Array.from(document.querySelectorAll('.student-check:checked')).map(cb => parseInt(cb.dataset.id));
             const exportData = checkedIndices.map(idx => targetStudents[idx]);
             if (!exportData.length) return alert("出力対象にチェックを入れてください");
 
             try {
-                // template_irai.xlsx を読み込む
                 const response = await fetch('template_irai.xlsx'); 
                 const workbook = new ExcelJS.Workbook();
                 await workbook.xlsx.load(await response.arrayBuffer());
                 const sheet = workbook.getWorksheet(1);
 
-                // --- 1. 依頼日を H2 にセット (和暦) ---
                 sheet.getCell('H2').value = toJpDate(new Date());
 
-                // --- 2. 受講生データを各セルにセット ---
                 exportData.forEach((s, i) => {
-                    const row = 5 + i; // 5行目から開始
+                    const row = 5 + i;
+                    // 入力欄から直接最新の番号を取得
+                    const shuryoNoInput = document.querySelector(`input[onchange*="${s.id}"]`);
+                    const finalShuryoNo = shuryoNoInput ? shuryoNoInput.value : (s.shuryoNo || "S-");
+
+                    sheet.getCell(`B${row}`).value = s.userName;
+                    sheet.getCell(`C${row}`).value = s.maidenName || "";
+                    sheet.getCell(`D${row}`).value = toJpDate(s.birthDate);
+                    sheet.getCell(`E${row}`).value = s.address;
                     
-                    sheet.getCell(`B${row}`).value = s.userName; // 氏名
-                    sheet.getCell(`C${row}`).value = s.maidenName || ""; // 旧姓・通称
-                    sheet.getCell(`D${row}`).value = toJpDate(s.birthDate); // 生年月日(和暦)
-                    sheet.getCell(`E${row}`).value = s.address; // 住所
-                    
-                    // 交付年月日（日程 12/14-12/16 の後半 "12/16" を取得）
                     const dates = s.courseDate.split(/[～-]/);
                     const lastDatePart = dates.length > 1 ? dates[1].trim() : dates[0].trim();
-                    const currentYear = new Date().getFullYear();
-                    // 日付形式を yyyy/mm/dd に補完して変換
-                    const fullDateStr = lastDatePart.includes('/') ? `${currentYear}/${lastDatePart}` : lastDatePart;
+                    const fullDateStr = lastDatePart.includes('/') ? `${new Date().getFullYear()}/${lastDatePart}` : lastDatePart;
                     const finalJpDate = toJpDate(fullDateStr);
 
-                    sheet.getCell(`F${row}`).value = finalJpDate; // 交付年月日
+                    sheet.getCell(`F${row}`).value = finalJpDate;
 
-                    // 科目略称の判定
                     let shortName = "玉掛";
                     if(s.courseName.includes("クレーン")) shortName = "小ク";
                     if(s.courseName.includes("フォーク")) shortName = "フォ";
                     
-                    // 1科目目情報の入力
-                    sheet.getCell(`G${row}`).value = shortName; // 科目
-                    sheet.getCell(`H${row}`).value = s.shuryoNo || "S-XXXX"; // 修了証番号(現在は仮)
-                    sheet.getCell(`I${row}`).value = finalJpDate; // 修了年月日
+                    sheet.getCell(`G${row}`).value = shortName;
+                    sheet.getCell(`H${row}`).value = finalShuryoNo;
+                    sheet.getCell(`I${row}`).value = finalJpDate;
                 });
 
-                // ダウンロード実行
                 const buffer = await workbook.xlsx.writeBuffer();
                 const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
-                const fileNameDate = document.getElementById('select-date').value.replace(/\//g,'-');
                 a.href = url;
-                a.download = `修了証発行依頼_${fileNameDate}.xlsx`;
+                a.download = `修了証発行依頼_${document.getElementById('select-date').value.replace(/\//g,'-')}.xlsx`;
                 a.click();
             } catch (e) {
-                console.error(e);
-                alert("Excel出力に失敗しました。template_irai.xlsx が正しく配置されているか確認してください。");
+                alert("Excel出力に失敗しました。template_irai.xlsx を確認してください。");
             }
         };
 
-        window.exportExcel = (type) => alert(`${type} の出力ロジックを順次実装します。`);
+        window.exportExcel = (type) => alert(`${type} の出力は順次実装します。`);
+
     </script>
 </body>
 </html>
