@@ -62,7 +62,7 @@
         <!-- 2. アクションボタン（常時表示） -->
         <div class="flex flex-wrap gap-3 mb-6">
             <button class="doc-btn" onclick="window.exportShuryoIrai()"><i class="fas fa-file-export"></i>修了証発行依頼</button>
-            <button class="doc-btn" onclick="window.exportExcel('uketri_sign')"><i class="fas fa-pen-nib"></i>受領サイン用</button>
+            <button class="doc-btn" onclick="window.exportSignSheet()"><i class="fas fa-pen-nib"></i>受領サイン用</button>
             <button class="doc-btn" onclick="window.exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
             <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-id-card"></i>顧客カルテ</button>
             <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-chart-bar"></i>出席簿(成績)</button>
@@ -214,7 +214,7 @@
             document.querySelectorAll('.student-check').forEach(cb => cb.checked = el.checked);
         };
 
-        // ★ 修了証発行依頼 Excel出力（最新版：H2に依頼日、番号を反映）
+        // ★ 修了証発行依頼 Excel出力
         window.exportShuryoIrai = async () => {
             const checkedIndices = Array.from(document.querySelectorAll('.student-check:checked')).map(cb => parseInt(cb.dataset.id));
             const exportData = checkedIndices.map(idx => targetStudents[idx]);
@@ -267,6 +267,66 @@
             }
         };
 
+        // ★ 修了証受領台帳（サイン用） Excel出力
+        window.exportSignSheet = async () => {
+            const checkedIndices = Array.from(document.querySelectorAll('.student-check:checked')).map(cb => parseInt(cb.dataset.id));
+            const exportData = checkedIndices.map(idx => targetStudents[idx]);
+            if (!exportData.length) return alert("出力対象にチェックを入れてください");
+
+            try {
+                const response = await fetch('template_sign.xlsx'); 
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(await response.arrayBuffer());
+                const sheet = workbook.getWorksheet(1);
+
+                // --- 1. A2セルに講習名をフルネームでセット ---
+                const rawCourseName = document.getElementById('select-course').value;
+                let fullCourseName = rawCourseName + "技能講習";
+                if(rawCourseName.includes("フォーク")) fullCourseName = "フォークリフト運転技能講習";
+                if(rawCourseName.includes("クレーン")) fullCourseName = "小型移動式クレーン運転技能講習";
+                sheet.getCell('A2').value = `（${fullCourseName}）`;
+
+                // --- 2. 受講生データをセット ---
+                exportData.forEach((s, i) => {
+                    const row = 5 + i;
+                    
+                    // 日付計算（最終日）
+                    const dates = s.courseDate.split(/[～-]/);
+                    const lastDatePart = dates.length > 1 ? dates[1].trim() : dates[0].trim();
+                    const currentYear = new Date().getFullYear();
+                    const fullDateStr = lastDatePart.includes('/') ? `${currentYear}/${lastDatePart}` : lastDatePart;
+                    const finalJpDate = toJpDate(fullDateStr);
+
+                    // A列：発行年月日
+                    sheet.getCell(`A${row}`).value = finalJpDate;
+
+                    // B列：修了証番号
+                    const shuryoNoInput = document.querySelector(`input[onchange*="${s.id}"]`);
+                    sheet.getCell(`B${row}`).value = shuryoNoInput ? shuryoNoInput.value : (s.shuryoNo || "S-");
+
+                    // C列：受領氏名（薄字設定）
+                    const cellName = sheet.getCell(`C${row}`);
+                    cellName.value = s.userName;
+                    cellName.font = {
+                        name: 'MS Pゴシック',
+                        size: 11,
+                        color: { argb: 'FFAAAAAA' } // 薄いグレー
+                    };
+                });
+
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `受領台帳_${document.getElementById('select-date').value.replace(/\//g,'-')}.xlsx`;
+                a.click();
+            } catch (e) {
+                console.error(e);
+                alert("Excel出力に失敗しました。template_sign.xlsx を確認してください。");
+            }
+        };
+        
         window.exportExcel = (type) => alert(`${type} の出力は順次実装します。`);
 
     </script>
