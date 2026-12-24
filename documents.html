@@ -63,12 +63,29 @@
         <div class="flex flex-wrap gap-3 mb-6">
             <button class="doc-btn" onclick="window.exportShuryoIrai()"><i class="fas fa-file-export"></i>修了証発行依頼</button>
             <button class="doc-btn" onclick="window.exportSignSheet()"><i class="fas fa-pen-nib"></i>受領サイン用</button>
-            <button class="doc-btn" onclick="window.exportExcel('shuryo_daicho')"><i class="fas fa-address-book"></i>修了者台帳</button>
+            <button class="doc-btn" onclick="window.exportDaicho()"><i class="fas fa-address-book"></i>修了者台帳(追記)</button>
             <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-id-card"></i>顧客カルテ</button>
             <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-chart-bar"></i>出席簿(成績)</button>
             <button class="doc-btn" onclick="window.exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
             <button class="doc-btn" onclick="window.exportExcel('receipt')"><i class="fas fa-receipt"></i>領収書一括</button>
         </div>
+
+        <!-- 年度別印刷の枠を追加 -->
+<div class="bg-white/5 border border-white/10 rounded-3xl p-6 mb-8 flex items-center justify-between">
+    <div>
+        <h4 class="text-sky-400 font-black italic text-xs uppercase mb-1">Yearly Archive</h4>
+        <p class="text-[10px] text-slate-500">年度(4月-3月)を指定して全データを一括出力します</p>
+    </div>
+    <div class="flex gap-4">
+        <select id="select-fiscal-year" class="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 font-bold text-white text-xs outline-none">
+            <option value="2026">令和8年度 (2026/4-2027/3)</option>
+            <option value="2027">令和9年度 (2027/4-2028/3)</option>
+        </select>
+        <button onclick="window.exportYearlyDaicho()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-black px-6 py-2 rounded-xl text-xs transition italic uppercase">
+            年度別台帳を印刷
+        </button>
+    </div>
+</div>
 
         <!-- 3. 受講生一覧 -->
         <div class="admin-card !p-0 overflow-hidden">
@@ -139,6 +156,20 @@
             else if (y >= 1989) { g = "平成"; jy = y - 1988; }
             else if (y >= 1926) { g = "昭和"; jy = y - 1925; }
             return `${g}${jy === 1 ? '元' : jy}年${m}月${d}日`;
+        };
+
+         // --- 台帳専用の短縮和暦 (R8.12.16) を作る関数 ---
+        const toShortJpDate = (dateStr) => {
+            if (!dateStr) return "";
+            const date = new Date(dateStr);
+            if (isNaN(date)) return dateStr;
+            const y = date.getFullYear();
+            const m = date.getMonth() + 1;
+            const d = date.getDate();
+            let g = (y >= 2019) ? "R" : (y >= 1989) ? "H" : "S";
+            let jy = (y >= 2019) ? y - 2018 : (y >= 1989) ? y - 1988 : y - 1925;
+            const jyStr = jy === 1 ? "元" : jy;
+            return `${g}${jyStr}.${m}.${d}`;
         };
 
         window.loadTargetDates = () => {
@@ -330,7 +361,114 @@
                 alert("Excel出力に失敗しました。template_sign.xlsx を確認してください。");
             }
         };
-        
+
+        // ★ 修了者台帳：サーバーから自動読込 ＆ 3名プレビュー ＆ 追記保存
+        window.exportDaicho = async () => {
+            const course = document.getElementById('select-course').value;
+            const checkedIndices = Array.from(document.querySelectorAll('.student-check:checked')).map(cb => parseInt(cb.dataset.id));
+            const exportData = checkedIndices.map(idx => targetStudents[idx]);
+            
+            if (!course || !exportData.length) return alert("講習と対象者を選択してください");
+
+            // 講習からテンプレート名を特定
+            let templateName = course.includes("玉掛け") ? "template_daicho_tamakake.xlsx" : 
+                               course.includes("クレーン") ? "template_daicho_crane.xlsx" : 
+                               "template_daicho_fork.xlsx";
+
+            try {
+                const response = await fetch(templateName);
+                if (!response.ok) throw new Error("テンプレートファイルが見つかりません");
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(await response.arrayBuffer());
+                const sheet = workbook.getWorksheet(1);
+
+                // 1. 書き込み開始行（A列が空の行）を探索
+                let startRow = 1;
+                while (sheet.getCell(`A${startRow}`).value) { startRow++; }
+
+                // 2. 直近3名のプレビューメッセージ作成
+                let historyMsg = "";
+                for (let i = 3; i >= 1; i--) {
+                    const rowNum = startRow - i;
+                    if (rowNum >= 4) { // ヘッダーを避ける
+                        const name = sheet.getCell(`A${rowNum}`).value || "-";
+                        const no = sheet.getCell(`C${rowNum}`).value || "-";
+                        const date = sheet.getCell(`D${rowNum}`).value || "-";
+                        historyMsg += `  ${rowNum}行目: ${name} (${no} / ${date})\n`;
+                    }
+                }
+
+                if (!confirm(`【台帳の最終部分を確認してください】\n\n--- 現在の台帳の末尾 ---\n${historyMsg || "  データなし"}\n------------------------\n\nここから新しく ${exportData.length} 名を追記（${startRow}行目から）しますか？`)) return;
+
+                // 3. データの書き込み
+                exportData.forEach((s, i) => {
+                    const r = startRow + i;
+                    sheet.getCell(`A${r}`).value = s.userName; // 氏名
+                    sheet.getCell(`B${r}`).value = toJpDate(s.birthDate); // 生年月日(和暦)
+                    
+                    const shuryoNoInput = document.querySelector(`input[onchange*="${s.id}"]`);
+                    sheet.getCell(`C${r}`).value = shuryoNoInput ? shuryoNoInput.value : (s.shuryoNo || "S-"); // 番号
+                    
+                    const lastDate = s.courseDate.split(/[～-]/).pop().trim();
+                    const currentYear = new Date().getFullYear();
+                    const fullDate = lastDate.includes('/') ? `${currentYear}/${lastDate}` : lastDate;
+                    sheet.getCell(`D${r}`).value = toShortJpDate(fullDate); // 修了日(短縮和暦)
+                    
+                    sheet.getCell(`E${r}`).value = s.company || ""; // 会社名
+
+                    // 追記開始行に太線を引く
+                    if (r === startRow) {
+                        ['A','B','C','D','E'].forEach(col => {
+                            sheet.getCell(`${col}${r}`).border = { top: { style: 'medium', color: { argb: 'FF000000' } } };
+                        });
+                    }
+                });
+
+                // 4. ダウンロード
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a'); a.href = url; a.download = `【更新済】${course}_台帳.xlsx`; a.click();
+
+            } catch (e) {
+                alert("エラー: テンプレートファイルがサーバーにありません。GitHubを確認してください。");
+            }
+        };
+
+        // ★ 年度別の一括台帳作成（Firebaseから全抽出）
+        window.exportYearlyDaicho = async () => {
+            const course = document.getElementById('select-course').value;
+            const year = parseInt(document.getElementById('select-fiscal-year').value);
+            if (!course) return alert("先に Step 1 で講習を選択してください");
+
+            const startDate = new Date(year, 3, 1); // 4/1
+            const endDate = new Date(year + 1, 2, 31); // 翌3/31
+
+            const yearlyStudents = allReservations.filter(r => {
+                if (r.status !== 'accepted' || !r.courseName.includes(course)) return false;
+                const dPart = r.courseDate.split(/[～-]/)[0].trim();
+                const d = new Date(dPart.includes('/') ? `${year}/${dPart}` : dPart);
+                return d >= startDate && d <= endDate;
+            }).sort((a, b) => (a.shuryoNo || "").localeCompare(b.shuryoNo || ""));
+
+            if (yearlyStudents.length === 0) return alert("指定年度の合格データが見つかりません");
+
+            const workbook = new ExcelJS.Workbook();
+            const sheet = workbook.addWorksheet('修了者台帳');
+            sheet.getCell('A1').value = `修了者台帳（${course}） ${year}年度`;
+            sheet.getRow(3).values = ['氏名', '生年月日', '修了証番号', '修了年月日', '会社名'];
+            sheet.getRow(3).font = { bold: true };
+
+            yearlyStudents.forEach((s, i) => {
+                const r = 4 + i;
+                sheet.getRow(r).values = [s.userName, toJpDate(s.birthDate), s.shuryoNo, s.courseDate, s.company];
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `${year}年度_${course}_一括台帳.xlsx`; a.click();
+        };
         window.exportExcel = (type) => alert(`${type} の出力は順次実装します。`);
 
     </script>
