@@ -63,7 +63,7 @@
         <div class="flex flex-wrap gap-3 mb-6">
             <button class="doc-btn" onclick="window.exportShuryoIrai()"><i class="fas fa-file-export"></i>修了証発行依頼</button>
             <button class="doc-btn" onclick="window.exportSignSheet()"><i class="fas fa-pen-nib"></i>受領サイン用</button>
-            <button class="doc-btn" onclick="window.exportDaicho()"><i class="fas fa-address-book"></i>修了者台帳(追記)</button>
+            <button class="doc-btn" onclick="window.exportDaicho()"><i class="fas fa-address-book"></i>修了者台帳</button>
             <button class="doc-btn" onclick="window.exportExcel('karte')"><i class="fas fa-id-card"></i>顧客カルテ</button>
             <button class="doc-btn" onclick="window.exportExcel('seiseki')"><i class="fas fa-chart-bar"></i>出席簿(成績)</button>
             <button class="doc-btn" onclick="window.exportExcel('attendance')"><i class="fas fa-clipboard-check"></i>出席簿(サイン)</button>
@@ -456,8 +456,8 @@
             }
         };
 
-        // --- 3. 修了者台帳モードの起動 ---
-        window.exportDaicho = () => {
+        // ★ 1. 台帳入力プレビューモード（保存状況を可視化）
+        window.previewDaicho = () => {
             const course = document.getElementById('select-course').value;
             if (!course) return alert("先に講習を選択して「名簿を抽出」してください");
             
@@ -465,12 +465,12 @@
 
             const thead = document.querySelector('.student-table thead tr');
             thead.innerHTML = `
-                <th class="w-10">状況</th>
-                <th>氏名</th>
-                <th>生年月日</th>
-                <th>修了証番号 (C列)</th>
-                <th>修了年月日 (D列)</th>
-                <th>会社名 (E列)</th>
+                <th class="w-10 text-center">状況</th>
+                <th>氏名 (A)</th>
+                <th>生年月日 (B)</th>
+                <th class="w-64">修了証番号 (C)</th>
+                <th>修了年月日 (D)</th>
+                <th>会社名 (E)</th>
             `;
 
             const list = document.getElementById('student-list');
@@ -479,68 +479,90 @@
                 const currentYear = new Date().getFullYear();
                 const fullDate = lastDate.includes('/') ? `${currentYear}/${lastDate}` : lastDate;
                 
+                // 保存済(番号がある)ならチェック、なければ空丸
+                const isSaved = (s.shuryoNo && s.shuryoNo !== 'S-');
+                const statusIcon = isSaved ? '<i class="fas fa-check-circle text-emerald-400"></i>' : '<i class="far fa-circle text-slate-500"></i>';
+
                 return `
-                <tr id="row-${s.id}">
-                    <td id="status-${s.id}" class="text-center">
-                        ${s.shuryoNo ? '<i class="fas fa-check-circle text-emerald-400"></i>' : '<i class="far fa-circle text-slate-600"></i>'}
-                    </td>
+                <tr class="${isSaved ? 'bg-emerald-500/5' : ''}">
+                    <td id="status-${s.id}" class="text-center text-lg">${statusIcon}</td>
                     <td class="font-bold text-white">${s.userName}</td>
                     <td class="text-slate-400 text-xs">${toJpDate(s.birthDate)}</td>
                     <td>
                         <input type="text" value="${s.shuryoNo || 'S-'}" 
-                            onchange="window.updateShuryoNo('${s.id}', this.value, this)"
-                            class="bg-slate-800 border border-sky-500/30 rounded px-2 py-1 text-sky-400 font-mono w-full outline-none focus:border-sky-500">
+                            onchange="window.updateShuryoNo('${s.id}', this.value)"
+                            class="bg-slate-900 border ${isSaved ? 'border-emerald-500/50' : 'border-sky-500/30'} rounded px-3 py-2 text-sky-400 font-mono w-full outline-none focus:border-sky-500">
                     </td>
-                    <td class="text-emerald-400 text-xs">${toShortJpDate(fullDate)}</td>
+                    <td class="text-emerald-400 font-bold text-xs">${toShortJpDate(fullDate)}</td>
                     <td class="text-slate-400 text-xs">${s.company || '-'}</td>
                 </tr>`;
             }).join('');
-            
-            alert("台帳プレビューに切り替えました。\n左端が「✅」になれば保存完了です。\n準備ができたら上の「年度別台帳を印刷」を押してください。");
+
+            // 保存ボタンは不要（入力で自動保存）なので、案内のみ
+            if(document.getElementById('daicho-execute-area')) document.getElementById('daicho-execute-area').remove();
+            alert("台帳入力モードです。番号を入力すると左端が「✅」に変わります。\n全員終わったら、上の「年度別台帳を印刷」を押してください。");
         };
 
-        // --- 4. 年度別・台帳一括印刷（これ一つで過去＋今回が統合されます） ---
+        // --- 保存状況のリアルタイム表示 ---
+        window.updateShuryoNo = async (id, val) => {
+            const statusEl = document.getElementById(`status-${id}`);
+            statusEl.innerHTML = '<i class="fas fa-spinner fa-spin text-sky-400"></i>';
+            try {
+                await updateDoc(doc(db, "reservations", id), { shuryoNo: val });
+                statusEl.innerHTML = '<i class="fas fa-check-circle text-emerald-400"></i>';
+                // メモリ上のデータも更新（印刷時に即反映させるため）
+                const student = targetStudents.find(s => s.id === id);
+                if(student) student.shuryoNo = val;
+            } catch (e) {
+                statusEl.innerHTML = '<i class="fas fa-exclamation-triangle text-red-500"></i>';
+                alert("保存失敗");
+            }
+        };
+
+        // ★ 2. 年度別印刷（4月〜3月を完璧に集計してExcel出力）
         window.exportYearlyDaicho = async () => {
             const course = document.getElementById('select-course').value;
-            const year = parseInt(document.getElementById('select-fiscal-year').value);
+            const fiscalYear = parseInt(document.getElementById('select-fiscal-year').value);
             if (!course) return alert("講習を選択してください");
 
-            const startDate = new Date(year, 3, 1); // 4月1日
-            const endDate = new Date(year + 1, 2, 31); // 翌3月31日
-
-            // データベースから対象年度の合格者を番号順に全抽出
-            const dbStudents = allReservations.filter(r => {
-                if (r.status !== 'accepted' || !r.courseName.includes(course) || !r.shuryoNo) return false;
+            // 1. その年度（4/1〜翌3/31）の合格者をDBから全員抽出
+            const yearlyData = allReservations.filter(r => {
+                if (r.status !== 'accepted' || !r.courseName.includes(course) || !r.shuryoNo || r.shuryoNo === 'S-') return false;
+                
+                // 受講日の解析（年またぎ対応）
                 const dPart = r.courseDate.split(/[～-]/)[0].trim();
-                const currentYear = new Date().getFullYear();
-                const d = new Date(dPart.includes('/') ? `${currentYear}/${dPart}` : dPart);
-                return d >= startDate && d <= endDate;
-            }).sort((a, b) => (a.shuryoNo || "").localeCompare(b.shuryoNo || ""));
+                const [m, d] = dPart.split('/').map(n => parseInt(n));
+                // 1-3月なら西暦を+1して年度内として扱う
+                const targetYear = (m <= 3) ? (fiscalYear + 1) : fiscalYear;
+                const dateObj = new Date(targetYear, m - 1, d);
+                
+                const start = new Date(fiscalYear, 3, 1); // 4/1
+                const end = new Date(fiscalYear + 1, 2, 31); // 3/31
+                return dateObj >= start && dateObj <= end;
+            }).sort((a, b) => a.shuryoNo.localeCompare(b.shuryoNo));
 
-            if (dbStudents.length === 0) return alert("指定年度の有効なデータがありません。番号が入力されているか確認してください。");
+            if (yearlyData.length === 0) return alert("指定年度の有効なデータ（番号あり）がありません");
 
             const config = LEDGER_CONFIG[Object.keys(LEDGER_CONFIG).find(k => course.includes(k))];
-            
             try {
                 const response = await fetch(config.template);
-                if(!response.ok) throw new Error("テンプレートファイルが見つかりません");
                 const workbook = new ExcelJS.Workbook();
                 await workbook.xlsx.load(await response.arrayBuffer());
                 const sheet = workbook.getWorksheet(1);
 
-                // 指定開始行（350等）からDBの内容を1列ずつ流し込み
-                dbStudents.forEach((s, i) => {
+                // 指定開始行（350等）から全員分を「上書き」して繋げる
+                yearlyData.forEach((s, i) => {
                     const r = config.startRow + i;
                     sheet.getCell(`A${r}`).value = s.userName;
                     sheet.getCell(`B${r}`).value = toJpDate(s.birthDate);
                     sheet.getCell(`C${r}`).value = s.shuryoNo;
-                    
                     const lastDate = s.courseDate.split(/[～-]/).pop().trim();
-                    const fullDate = lastDate.includes('/') ? `${new Date().getFullYear()}/${lastDate}` : lastDate;
+                    const currentYear = new Date().getFullYear();
+                    const fullDate = lastDate.includes('/') ? `${currentYear}/${lastDate}` : lastDate;
                     sheet.getCell(`D${r}`).value = toShortJpDate(fullDate);
                     sheet.getCell(`E${r}`).value = s.company || "";
 
-                    // 枠線を自動で引く（これでテーブル設定不要）
+                    // A〜E列に格子状の枠線を引く
                     ['A','B','C','D','E'].forEach(col => {
                         sheet.getCell(`${col}${r}`).border = {
                             top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'}
@@ -549,20 +571,17 @@
                 });
 
                 const buffer = await workbook.xlsx.writeBuffer();
-                saveAs(buffer, `${year}年度_${course}_完成版台帳.xlsx`);
-                alert(`${dbStudents.length}名分のデータを反映した台帳を作成しました！`);
-            } catch (e) { 
-                alert("Excel作成に失敗しました。GitHub上のファイル名（" + config.template + "）が正しいか確認してください。"); 
-            }
+                saveAs(buffer, `${fiscalYear}年度_修了者台帳_${course}.xlsx`);
+                alert(`${yearlyData.length}名分の台帳を作成しました！`);
+            } catch (e) { alert("テンプレートが見つかりません"); }
         };
 
-        // --- 共通補助関数 ---
         const saveAs = (buffer, filename) => {
             const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
         };
-        
+
         window.exportExcel = (type) => alert(`${type} は順次実装します。`);
 
     </script>
