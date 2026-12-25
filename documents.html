@@ -378,21 +378,31 @@
         // ★ 年度別台帳を印刷：指定行から「文字として」流し込む
         window.exportYearlyDaicho = async () => {
             const course = document.getElementById('select-course').value;
-            const fiscalYear = document.getElementById('select-fiscal-year').value;
-            if (!course) return alert("講習を選択してください");
+            const fiscalYear = document.getElementById('select-fiscal-year').value; // "2026" 等
+            if (!course) return alert("先に講習を選択してください");
 
+            // 1. 指定の講習ルールを取得
             const config = rules[Object.keys(rules).find(k => course.includes(k))];
 
-            // 1. 指定日以降のデータを抽出（数字化防止のため番号順に整列）
+            // 2. データベースから対象年度・対象日以降のデータを抽出
             const dbData = allReservations.filter(r => {
+                // 条件：合格者 かつ 選択した講習 かつ 番号が入力済み（S-のみは除外）
                 if (r.status !== 'accepted' || !r.courseName.includes(course) || !r.shuryoNo || r.shuryoNo === 'S-') return false;
-                const dPart = r.courseDate.split(/[～-]/)[0].trim();
+                
+                // 受講日を解析して西暦を特定する
+                const dPart = r.courseDate.split(/[～-]/)[0].trim(); // "12/14"
                 const [m, d] = dPart.split('/').map(n => parseInt(n));
+                // 年度判定：1-3月なら翌年
                 const targetYear = (m <= 3) ? (parseInt(fiscalYear) + 1) : parseInt(fiscalYear);
-                return new Date(targetYear, m - 1, d) >= new Date(config.date);
-            }).sort((a, b) => a.shuryoNo.localeCompare(b.shuryoNo));
+                const dateObj = new Date(targetYear, m - 1, d);
+                
+                // あなたが指定した「開始日（2026-12-14等）」以降のものだけを許可
+                return dateObj >= new Date(config.date);
+            }).sort((a, b) => (a.shuryoNo || "").localeCompare(b.shuryoNo || ""));
 
-            if (dbData.length === 0) return alert("出力するデータがありません");
+            if (dbData.length === 0) {
+                return alert("指定日（" + config.date + "）以降のデータが見つかりません。");
+            }
 
             try {
                 const response = await fetch(config.file);
@@ -400,18 +410,19 @@
                 await workbook.xlsx.load(await response.arrayBuffer());
                 const sheet = workbook.getWorksheet(1);
 
-                // 2. 指定行から順番に「文字(String)」として流し込み
+                // 3. 【最重要】指定の行（350, 146, 247）から全員を流し込む
                 dbData.forEach((s, i) => {
                     const r = config.start + i;
                     
+                    // すべて String() で囲むことで、Excelでの数字化（35165など）を強制的に防ぎます
                     sheet.getCell(`A${r}`).value = String(s.userName);
                     sheet.getCell(`B${r}`).value = String(toJpDate(s.birthDate));
                     sheet.getCell(`C${r}`).value = String(s.shuryoNo);
                     
                     const lastDate = s.courseDate.split(/[～-]/).pop().trim();
-                    const currentYear = new Date().getFullYear();
-                    const fullDate = lastDate.includes('/') ? `${currentYear}/${lastDate}` : lastDate;
-                    sheet.getCell(`D${r}`).value = String(toShortJpDate(fullDate));
+                    const [m2, d2] = lastDate.split('/').map(n => parseInt(n));
+                    const y2 = (m2 <= 3) ? (parseInt(fiscalYear) + 1) : parseInt(fiscalYear);
+                    sheet.getCell(`D${r}`).value = String(toShortJpDate(`${y2}/${lastDate}`));
                     sheet.getCell(`E${r}`).value = String(s.company || "");
 
                     // 枠線とフォントを整える
@@ -423,8 +434,11 @@
                 });
 
                 const buffer = await workbook.xlsx.writeBuffer();
-                saveAs(buffer, `${fiscalYear}年度_台帳_${course}.xlsx`);
-            } catch (e) { alert("エラーが発生しました"); }
+                saveAs(buffer, `${fiscalYear}年度_修了者台帳_${course}.xlsx`);
+                
+            } catch (e) {
+                alert("Excel作成に失敗しました。ファイル名が正しいか確認してください。");
+            }
         };
 
         window.exportExcel = (type) => alert(`${type} は順次実装します。`);
