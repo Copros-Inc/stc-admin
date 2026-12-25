@@ -434,7 +434,6 @@
                 // 4. 出力
                 const buffer = await workbook.xlsx.writeBuffer();
                 saveAs(buffer, `${fiscalYear}年度_修了者台帳_${course}.xlsx`);
-                alert(`${dbData.length}名分を反映した完成版台帳を作成しました！`);
                 
             } catch (e) {
                 alert("テンプレートファイルが見つかりません。GitHubに template_daicho_... があるか確認してください。");
