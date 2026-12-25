@@ -362,88 +362,69 @@
             }
         };
 
-        // --- 現場固定ルール（開始行の絶対指定） ---
-        const LEDGER_CONFIG = {
-            "玉掛け": { startRow: 350, template: "template_daicho_tamakake.xlsx" },
-            "クレーン": { startRow: 146, template: "template_daicho_crane.xlsx" },
-            "フォーク": { startRow: 247, template: "template_daicho_fork.xlsx" }
+        // --- あなたが指定した絶対ルール（365行目から上書き） ---
+        const rules = {
+            "玉掛け": { start: 350, date: "2026-12-14", file: "template_daicho_tamakake.xlsx" },
+            "クレーン": { start: 146, date: "2026-10-21", file: "template_daicho_crane.xlsx" },
+            "フォーク": { start: 247, date: "2026-12-07", file: "template_daicho_fork.xlsx" }
         };
 
-        // ★ 1. 修了者台帳ボタン：年度ツールを表示するだけ
+        // ★ 修了者台帳ボタン：年度ツールを表示するだけ
         window.exportDaicho = () => {
             const section = document.getElementById('yearly-section');
-            section.classList.toggle('hidden'); // 表示・非表示を切り替え
-            if(!section.classList.contains('hidden')) {
-                location.href = "#yearly-section"; // ツールの場所までスクロール
-            }
+            section.classList.toggle('hidden');
         };
 
-        // ★ 2. 年度別台帳を印刷：【本番】DBの全員分を指定行から一気に流し込む
+        // ★ 年度別台帳を印刷：指定行から「文字として」流し込む
         window.exportYearlyDaicho = async () => {
             const course = document.getElementById('select-course').value;
-            const fiscalYear = parseInt(document.getElementById('select-fiscal-year').value);
-            if (!course) return alert("先に Step 1 で講習を選択してください");
+            const fiscalYear = document.getElementById('select-fiscal-year').value;
+            if (!course) return alert("講習を選択してください");
 
-            // 1. その年度（4/1〜翌3/31）の合格者をDBから全員抽出（番号順）
+            const config = rules[Object.keys(rules).find(k => course.includes(k))];
+
+            // 1. 指定日以降のデータを抽出（数字化防止のため番号順に整列）
             const dbData = allReservations.filter(r => {
-                // 番号が入っている確定者のみ
                 if (r.status !== 'accepted' || !r.courseName.includes(course) || !r.shuryoNo || r.shuryoNo === 'S-') return false;
-                
-                // 受講日の年度判定
                 const dPart = r.courseDate.split(/[～-]/)[0].trim();
                 const [m, d] = dPart.split('/').map(n => parseInt(n));
-                const targetYear = (m <= 3) ? (fiscalYear + 1) : fiscalYear;
-                const dateObj = new Date(targetYear, m - 1, d);
-                
-                return dateObj >= new Date(fiscalYear, 3, 1) && dateObj <= new Date(fiscalYear + 1, 2, 31);
+                const targetYear = (m <= 3) ? (parseInt(fiscalYear) + 1) : parseInt(fiscalYear);
+                return new Date(targetYear, m - 1, d) >= new Date(config.date);
             }).sort((a, b) => a.shuryoNo.localeCompare(b.shuryoNo));
 
-            if (dbData.length === 0) return alert("指定年度の台帳データがありません");
+            if (dbData.length === 0) return alert("出力するデータがありません");
 
-            // 2. テンプレート読み込み
-            const config = LEDGER_CONFIG[Object.keys(LEDGER_CONFIG).find(k => course.includes(k))];
             try {
-                const response = await fetch(config.template);
-                if (!response.ok) throw new Error();
+                const response = await fetch(config.file);
                 const workbook = new ExcelJS.Workbook();
                 await workbook.xlsx.load(await response.arrayBuffer());
                 const sheet = workbook.getWorksheet(1);
 
-                // 3. 【最重要】指定の開始行（350, 146, 247）から、DBのデータを順番に流し込む
+                // 2. 指定行から順番に「文字(String)」として流し込み
                 dbData.forEach((s, i) => {
-                    const r = config.startRow + i; // ここで吉谷さんの下（350行目〜等）へ繋がります
+                    const r = config.start + i;
                     
-                    sheet.getCell(`A${r}`).value = s.userName;
-                    sheet.getCell(`B${r}`).value = toJpDate(s.birthDate);
-                    sheet.getCell(`C${r}`).value = s.shuryoNo;
+                    sheet.getCell(`A${r}`).value = String(s.userName);
+                    sheet.getCell(`B${r}`).value = String(toJpDate(s.birthDate));
+                    sheet.getCell(`C${r}`).value = String(s.shuryoNo);
                     
                     const lastDate = s.courseDate.split(/[～-]/).pop().trim();
                     const currentYear = new Date().getFullYear();
                     const fullDate = lastDate.includes('/') ? `${currentYear}/${lastDate}` : lastDate;
-                    sheet.getCell(`D${r}`).value = toShortJpDate(fullDate);
-                    sheet.getCell(`E${r}`).value = s.company || "";
+                    sheet.getCell(`D${r}`).value = String(toShortJpDate(fullDate));
+                    sheet.getCell(`E${r}`).value = String(s.company || "");
 
-                    // A〜E列に格子状の枠線を引く
+                    // 枠線とフォントを整える
                     ['A','B','C','D','E'].forEach(col => {
-                        sheet.getCell(`${col}${r}`).border = {
-                            top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'}
-                        };
+                        const cell = sheet.getCell(`${col}${r}`);
+                        cell.border = { top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'} };
+                        cell.font = { name: '游ゴシック', size: 11 };
                     });
                 });
 
-                // 4. 出力
                 const buffer = await workbook.xlsx.writeBuffer();
-                saveAs(buffer, `${fiscalYear}年度_修了者台帳_${course}.xlsx`);
-                
-            } catch (e) {
-                alert("テンプレートファイルが見つかりません。GitHubに template_daicho_... があるか確認してください。");
-            }
-        };
-
-        const saveAs = (buffer, filename) => {
-            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-            const url = window.URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+                saveAs(buffer, `${fiscalYear}年度_台帳_${course}.xlsx`);
+            } catch (e) { alert("エラーが発生しました"); }
         };
 
         window.exportExcel = (type) => alert(`${type} は順次実装します。`);
